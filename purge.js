@@ -1,6 +1,7 @@
 const {
     SlashCommandBuilder,
-    PermissionFlagsBits
+    PermissionFlagsBits,
+    EmbedBuilder
 } = require('discord.js');
 
 const { sendActionLog } = require('./actionlogs.js');
@@ -31,7 +32,7 @@ module.exports = {
         const reason =
             interaction.options.getString('reason');
 
-        // Extra safety check
+        // Extra Discord permission check
         if (
             !interaction.member.permissions.has(
                 PermissionFlagsBits.ManageMessages
@@ -39,7 +40,7 @@ module.exports = {
         ) {
             return interaction.reply({
                 content:
-                    'You do not have permission to purge messages.',
+                    '❌ You do not have the Discord **Manage Messages** permission.',
                 ephemeral: true
             });
         }
@@ -53,26 +54,61 @@ module.exports = {
 
             const count = deleted.size;
 
-            // Private confirmation to moderator
+            const embed = new EmbedBuilder()
+                .setColor(0x355E3B)
+                .setTitle('Messages Purged')
+                .setDescription(
+                    '**Messages have been successfully deleted.**'
+                )
+                .addFields(
+                    {
+                        name: 'Amount',
+                        value: `**${count}**`,
+                        inline: false
+                    },
+                    {
+                        name: 'Reason',
+                        value: `> ${reason}`,
+                        inline: false
+                    },
+                    {
+                        name: 'Moderator',
+                        value:
+                            `<@${interaction.user.id}>\n` +
+                            `\`${interaction.user.username}\``,
+                        inline: false
+                    }
+                )
+                .setFooter({
+                    text: 'Moderation System'
+                })
+                .setTimestamp();
+
+            // Public confirmation
             await interaction.reply({
-                content:
-                    `🧹 Successfully deleted **${count}** message${count === 1 ? '' : 's'}.`,
-                ephemeral: true
+                embeds: [embed]
             });
 
             // Audit log
-            await sendActionLog({
-                client: interaction.client,
-                action: 'Purge',
-                target: null,
-                moderator: interaction.user,
-                reason,
-                channel: interaction.channel,
-                extra:
-                    `**Requested:** ${amount}\n` +
-                    `**Deleted:** ${count}\n` +
-                    `**Channel:** ${interaction.channel}`
-            });
+            try {
+                await sendActionLog({
+                    client: interaction.client,
+                    action: 'Purge',
+                    target: null,
+                    moderator: interaction.user,
+                    reason,
+                    channel: interaction.channel,
+                    extra:
+                        `**Requested:** ${amount}\n` +
+                        `**Deleted:** ${count}\n` +
+                        `**Channel:** ${interaction.channel}`
+                });
+            } catch (error) {
+                console.error(
+                    'Purge audit log error:',
+                    error
+                );
+            }
 
         } catch (error) {
             console.error(
@@ -86,13 +122,13 @@ module.exports = {
             ) {
                 await interaction.followUp({
                     content:
-                        'I could not purge the messages. Make sure I have **Manage Messages** permission.',
+                        '❌ I could not purge those messages. Make sure I have **Manage Messages** permission.',
                     ephemeral: true
                 });
             } else {
                 await interaction.reply({
                     content:
-                        'I could not purge the messages. Make sure I have **Manage Messages** permission.',
+                        '❌ I could not purge those messages. Make sure I have **Manage Messages** permission.',
                     ephemeral: true
                 });
             }

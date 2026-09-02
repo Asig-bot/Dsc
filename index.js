@@ -8,11 +8,11 @@ const {
 const profile = require('./profile.js');
 const marks = require('./mark.js');
 const warn = require('./warn.js');
+const purge = require('./purge.js');
 
 const {
     COMMAND_RANKS,
-    hasCommandPermission,
-    getAllowedRoleNames
+    hasCommandPermission
 } = require('./permissions.js');
 
 const TOKEN = process.env.TOKEN;
@@ -28,6 +28,7 @@ const client = new Client({
 const commands = [
     profile.data.toJSON(),
     marks.data.toJSON(),
+    purge.data.toJSON(),
     ...warn.data.map(command => command.toJSON())
 ];
 
@@ -45,115 +46,23 @@ client.once('clientReady', async () => {
             'Registering commands...'
         );
 
-        const registeredCommands =
-            await rest.put(
-                Routes.applicationGuildCommands(
-                    CLIENT_ID,
-                    GUILD_ID
-                ),
-                {
-                    body: commands
-                }
-            );
+        await rest.put(
+            Routes.applicationGuildCommands(
+                CLIENT_ID,
+                GUILD_ID
+            ),
+            {
+                body: commands
+            }
+        );
 
         console.log(
             'Commands registered.'
         );
 
-        // ==========================================
-        // SET COMMAND ROLE PERMISSIONS
-        // ==========================================
-
-        const guild =
-            await client.guilds.fetch(
-                GUILD_ID
-            );
-
-        await guild.roles.fetch();
-
-        for (
-            const command of registeredCommands
-        ) {
-            const commandName =
-                command.name;
-
-            const allowedRoleNames =
-                getAllowedRoleNames(
-                    commandName
-                );
-
-            // Unrestricted command
-            if (
-                !COMMAND_RANKS[
-                    commandName
-                ]
-            ) {
-                continue;
-            }
-
-            const permissions = [];
-
-            for (
-                const roleName
-                of allowedRoleNames
-            ) {
-                const role =
-                    guild.roles.cache.find(
-                        r =>
-                            r.name ===
-                            roleName
-                    );
-
-                if (!role) {
-                    console.warn(
-                        `Role "${roleName}" not found.`
-                    );
-
-                    continue;
-                }
-
-                permissions.push({
-                    id: role.id,
-                    type: 1,
-                    permission: true
-                });
-            }
-
-            if (
-                permissions.length === 0
-            ) {
-                console.warn(
-                    `No valid roles found for /${commandName}.`
-                );
-
-                continue;
-            }
-
-            await rest.put(
-                Routes.applicationCommandPermissions(
-                    CLIENT_ID,
-                    GUILD_ID,
-                    command.id
-                ),
-                {
-                    body: {
-                        permissions
-                    }
-                }
-            );
-
-            console.log(
-                `Permissions configured for /${commandName}`
-            );
-        }
-
-        console.log(
-            'Command permissions configured.'
-        );
-
     } catch (error) {
         console.error(
-            'Startup/registration error:',
+            'Command registration error:',
             error
         );
     }
@@ -162,30 +71,21 @@ client.once('clientReady', async () => {
 client.on(
     'interactionCreate',
     async interaction => {
+
         try {
+
             // ==========================================
             // AUTOCOMPLETE
             // ==========================================
 
-            if (
-                interaction.isAutocomplete()
-            ) {
+            if (interaction.isAutocomplete()) {
+
                 if (warn.autocomplete) {
                     await warn.autocomplete(
                         interaction
                     );
                 }
 
-                return;
-            }
-
-            // ==========================================
-            // COMPONENTS
-            // ==========================================
-
-            if (
-                interaction.isStringSelectMenu()
-            ) {
                 return;
             }
 
@@ -199,15 +99,17 @@ client.on(
                 return;
             }
 
+            const commandName =
+                interaction.commandName;
+
             // ==========================================
-            // SERVER-SIDE PERMISSION CHECK
+            // RANK PERMISSION CHECK
             // ==========================================
 
             if (
-                COMMAND_RANKS[
-                    interaction.commandName
-                ]
+                COMMAND_RANKS[commandName]
             ) {
+
                 const member =
                     await interaction.guild
                         .members.fetch(
@@ -217,24 +119,23 @@ client.on(
                 if (
                     !hasCommandPermission(
                         member,
-                        interaction.commandName
+                        commandName
                     )
                 ) {
                     return interaction.reply({
                         content:
-                            'You do not have the required rank to use this command.',
+                            '❌ You do not have the required rank to use this command.',
                         ephemeral: true
                     });
                 }
             }
 
             // ==========================================
-            // COMMANDS
+            // PROFILE
             // ==========================================
 
             if (
-                interaction.commandName ===
-                'profile'
+                commandName === 'profile'
             ) {
                 await profile.execute(
                     interaction
@@ -243,9 +144,12 @@ client.on(
                 return;
             }
 
+            // ==========================================
+            // MARKS
+            // ==========================================
+
             if (
-                interaction.commandName ===
-                'marks'
+                commandName === 'marks'
             ) {
                 await marks.execute(
                     interaction
@@ -254,13 +158,28 @@ client.on(
                 return;
             }
 
+            // ==========================================
+            // PURGE
+            // ==========================================
+
             if (
-                interaction.commandName ===
-                    'warn' ||
-                interaction.commandName ===
-                    'unwarn' ||
-                interaction.commandName ===
-                    'viewwarns'
+                commandName === 'purge'
+            ) {
+                await purge.execute(
+                    interaction
+                );
+
+                return;
+            }
+
+            // ==========================================
+            // WARN / UNWARN / VIEWWARNS
+            // ==========================================
+
+            if (
+                commandName === 'warn' ||
+                commandName === 'unwarn' ||
+                commandName === 'viewwarns'
             ) {
                 await warn.execute(
                     interaction
@@ -270,12 +189,14 @@ client.on(
             }
 
         } catch (error) {
+
             console.error(
-                'Interaction error:',
+                'Command error:',
                 error
             );
 
             try {
+
                 if (
                     interaction.replied ||
                     interaction.deferred
@@ -292,6 +213,7 @@ client.on(
                         ephemeral: true
                     });
                 }
+
             } catch {}
         }
     }
