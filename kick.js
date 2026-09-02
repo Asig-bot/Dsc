@@ -43,9 +43,10 @@ module.exports = {
             });
         }
 
-        const member = await interaction.guild.members
-            .fetch(target.id)
-            .catch(() => null);
+        const member =
+            await interaction.guild.members
+                .fetch(target.id)
+                .catch(() => null);
 
         if (!member) {
             return interaction.reply({
@@ -63,12 +64,13 @@ module.exports = {
             });
         }
 
+        // DM before kick
         try {
             const dmEmbed = new EmbedBuilder()
                 .setColor(0x8B0000)
                 .setTitle('You Have Been Kicked')
                 .setDescription(
-                    `You have been kicked from **${interaction.guild.name}**.`
+                    '**A moderation action has been taken against your account in Legacies.**'
                 )
                 .addFields(
                     {

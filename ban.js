@@ -54,7 +54,8 @@ module.exports = {
             )
         ) {
             return interaction.reply({
-                content: '❌ I do not have permission to perform this action.',
+                content:
+                    '❌ I do not have permission to perform this action.',
                 flags: MessageFlags.Ephemeral
             });
         }
@@ -64,15 +65,18 @@ module.exports = {
         // =========================
 
         if (command === 'ban') {
-            const target = interaction.options.getUser('user');
+            const target =
+                interaction.options.getUser('user');
 
-            const member = await interaction.guild.members
-                .fetch(target.id)
-                .catch(() => null);
+            const member =
+                await interaction.guild.members
+                    .fetch(target.id)
+                    .catch(() => null);
 
             if (!member) {
                 return interaction.reply({
-                    content: '❌ That user is not in this server.',
+                    content:
+                        '❌ That user is not in this server.',
                     flags: MessageFlags.Ephemeral
                 });
             }
@@ -85,13 +89,13 @@ module.exports = {
                 });
             }
 
-            // DM before banning
+            // DM before ban
             try {
                 const dmEmbed = new EmbedBuilder()
                     .setColor(0x8B0000)
                     .setTitle('You Have Been Banned')
                     .setDescription(
-                        `You have been banned from **${interaction.guild.name}**.`
+                        '**A moderation action has been taken against your account in Legacies.**'
                     )
                     .addFields(
                         {
@@ -112,7 +116,7 @@ module.exports = {
                             inline: false
                         },
                         {
-                            name: 'Server',
+                            name: 'Appeal Server',
                             value: INVITE,
                             inline: false
                         }
@@ -132,7 +136,8 @@ module.exports = {
             }
 
             await member.ban({
-                reason: `${reason} | Moderator: ${interaction.user.username}`
+                reason:
+                    `${reason} | Moderator: ${interaction.user.username}`
             });
 
             const embed = new EmbedBuilder()
@@ -213,7 +218,7 @@ module.exports = {
                     .setColor(0x355E3B)
                     .setTitle('You Have Been Unbanned')
                     .setDescription(
-                        `You have been unbanned from **${interaction.guild.name}**.`
+                        '**A moderation action has been taken against your account in Legacies.**'
                     )
                     .addFields(
                         {

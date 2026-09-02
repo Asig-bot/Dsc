@@ -72,9 +72,10 @@ module.exports = {
             });
         }
 
-        const member = await interaction.guild.members
-            .fetch(target.id)
-            .catch(() => null);
+        const member =
+            await interaction.guild.members
+                .fetch(target.id)
+                .catch(() => null);
 
         if (!member) {
             return interaction.reply({
@@ -92,7 +93,9 @@ module.exports = {
             const duration =
                 interaction.options.getInteger('duration');
 
-            if (member.communicationDisabledUntilTimestamp) {
+            if (
+                member.communicationDisabledUntilTimestamp
+            ) {
                 return interaction.reply({
                     content:
                         '❌ That user is already timed out.',
@@ -108,12 +111,13 @@ module.exports = {
                 });
             }
 
+            // DM before timeout
             try {
                 const dmEmbed = new EmbedBuilder()
                     .setColor(0xDAA520)
                     .setTitle('You Have Been Timed Out')
                     .setDescription(
-                        `You have been timed out in **${interaction.guild.name}**.`
+                        '**A moderation action has been taken against your account in Legacies.**'
                     )
                     .addFields(
                         {
@@ -123,7 +127,8 @@ module.exports = {
                         },
                         {
                             name: 'Duration',
-                            value: `**${duration} minute${duration === 1 ? '' : 's'}**`,
+                            value:
+                                `**${duration} minute${duration === 1 ? '' : 's'}**`,
                             inline: false
                         },
                         {
@@ -216,7 +221,9 @@ module.exports = {
         // =========================
 
         if (command === 'untimeout') {
-            if (!member.communicationDisabledUntilTimestamp) {
+            if (
+                !member.communicationDisabledUntilTimestamp
+            ) {
                 return interaction.reply({
                     content:
                         '❌ That user is not currently timed out.',
@@ -232,12 +239,13 @@ module.exports = {
                 });
             }
 
+            // DM after untimeout
             try {
                 const dmEmbed = new EmbedBuilder()
                     .setColor(0x355E3B)
                     .setTitle('Your Timeout Has Been Removed')
                     .setDescription(
-                        `Your timeout in **${interaction.guild.name}** has been removed.`
+                        '**A moderation action has been taken against your account in Legacies.**'
                     )
                     .addFields(
                         {
@@ -272,7 +280,10 @@ module.exports = {
                 );
             }
 
-            await member.timeout(null, reason);
+            await member.timeout(
+                null,
+                `${reason} | Moderator: ${interaction.user.username}`
+            );
 
             const embed = new EmbedBuilder()
                 .setColor(0x355E3B)
