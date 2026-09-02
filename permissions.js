@@ -11,6 +11,7 @@ const COMMAND_RANKS = {
     profile: 'Moderators',
 
     timeout: 'Moderators',
+    untimeout: 'Moderators',
 
     warn: 'Moderators',
     unwarn: 'Moderators',
@@ -20,6 +21,7 @@ const COMMAND_RANKS = {
 
     marks: 'Administrator',
     ban: 'Administrator',
+    unban: 'Administrator',
     kick: 'Administrator'
 };
 
@@ -40,15 +42,14 @@ function getHighestRank(member) {
 function hasCommandPermission(member, commandName) {
     const requiredRank = COMMAND_RANKS[commandName];
 
-    // Commands without a rank requirement are allowed.
     if (!requiredRank) {
         return true;
     }
 
-    const requiredRankIndex = RANKS.indexOf(requiredRank);
-    const userRank = getHighestRank(member);
+    const requiredRankIndex =
+        RANKS.indexOf(requiredRank);
 
-    return userRank >= requiredRankIndex;
+    return getHighestRank(member) >= requiredRankIndex;
 }
 
 module.exports = {

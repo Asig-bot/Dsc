@@ -9,6 +9,9 @@ const profile = require('./profile.js');
 const marks = require('./mark.js');
 const warn = require('./warn.js');
 const purge = require('./purge.js');
+const ban = require('./ban.js');
+const kick = require('./kick.js');
+const timeout = require('./timeout.js');
 
 const {
     COMMAND_RANKS,
@@ -26,15 +29,35 @@ const client = new Client({
 });
 
 const commands = [
+    // Profile
     profile.data.toJSON(),
+
+    // Marks
     marks.data.toJSON(),
+
+    // Purge
     purge.data.toJSON(),
-    ...warn.data.map(command => command.toJSON())
+
+    // Warnings
+    ...warn.data.map(command => command.toJSON()),
+
+    // Ban / Unban
+    ...ban.data.map(command => command.toJSON()),
+
+    // Kick
+    kick.data.toJSON(),
+
+    // Timeout / Untimeout
+    ...timeout.data.map(command => command.toJSON())
 ];
 
 const rest = new REST({
     version: '10'
 }).setToken(TOKEN);
+
+// ==========================================
+// BOT READY
+// ==========================================
 
 client.once('clientReady', async () => {
     console.log(
@@ -68,6 +91,10 @@ client.once('clientReady', async () => {
     }
 });
 
+// ==========================================
+// INTERACTIONS
+// ==========================================
+
 client.on(
     'interactionCreate',
     async interaction => {
@@ -90,7 +117,7 @@ client.on(
             }
 
             // ==========================================
-            // SLASH COMMANDS
+            // ONLY HANDLE SLASH COMMANDS
             // ==========================================
 
             if (
@@ -111,10 +138,9 @@ client.on(
             ) {
 
                 const member =
-                    await interaction.guild
-                        .members.fetch(
-                            interaction.user.id
-                        );
+                    await interaction.guild.members.fetch(
+                        interaction.user.id
+                    );
 
                 if (
                     !hasCommandPermission(
@@ -188,6 +214,50 @@ client.on(
                 return;
             }
 
+            // ==========================================
+            // BAN / UNBAN
+            // ==========================================
+
+            if (
+                commandName === 'ban' ||
+                commandName === 'unban'
+            ) {
+                await ban.execute(
+                    interaction
+                );
+
+                return;
+            }
+
+            // ==========================================
+            // KICK
+            // ==========================================
+
+            if (
+                commandName === 'kick'
+            ) {
+                await kick.execute(
+                    interaction
+                );
+
+                return;
+            }
+
+            // ==========================================
+            // TIMEOUT / UNTIMEOUT
+            // ==========================================
+
+            if (
+                commandName === 'timeout' ||
+                commandName === 'untimeout'
+            ) {
+                await timeout.execute(
+                    interaction
+                );
+
+                return;
+            }
+
         } catch (error) {
 
             console.error(
@@ -203,13 +273,13 @@ client.on(
                 ) {
                     await interaction.followUp({
                         content:
-                            'There was an error while executing this command.',
+                            '❌ There was an error while executing this command.',
                         ephemeral: true
                     });
                 } else {
                     await interaction.reply({
                         content:
-                            'There was an error while executing this command.',
+                            '❌ There was an error while executing this command.',
                         ephemeral: true
                     });
                 }
@@ -218,6 +288,10 @@ client.on(
         }
     }
 );
+
+// ==========================================
+// LOGIN
+// ==========================================
 
 client.login(TOKEN)
     .catch(error => {
