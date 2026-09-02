@@ -1,7 +1,7 @@
 const { Client, GatewayIntentBits, REST, Routes } = require('discord.js');
 const profile = require('./profile.js');
 
-const TOKEN = 'MTU0NDM5MDAwMzMyMzMxNDIwNg.GtBGWb.u3LaGY9KmZIbt_BnMc1cF5aJPMfzlS8pGDeyMo';
+const TOKEN = process.env.TOKEN;
 const CLIENT_ID = '1544390003323314206';
 const GUILD_ID = '1534633414227919090';
 
