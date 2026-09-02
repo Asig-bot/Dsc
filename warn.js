@@ -2,20 +2,16 @@ const {
     SlashCommandBuilder,
     EmbedBuilder,
     ActionRowBuilder,
-    StringSelectMenuBuilder
+    StringSelectMenuBuilder,
+    ComponentType
 } = require('discord.js');
 
 const fs = require('fs');
 const path = require('path');
 const { sendActionLog } = require('./actionlogs.js');
 
-const DATA_DIR =
-    process.env.DATA_DIR || path.join(__dirname, 'data');
-
-const WARNINGS_FILE = path.join(
-    DATA_DIR,
-    'warnings.json'
-);
+const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
+const WARNINGS_FILE = path.join(DATA_DIR, 'warnings.json');
 
 function ensureDataDirectory() {
     if (!fs.existsSync(DATA_DIR)) {
@@ -27,37 +23,22 @@ function loadWarnings() {
     ensureDataDirectory();
 
     if (!fs.existsSync(WARNINGS_FILE)) {
-        fs.writeFileSync(
-            WARNINGS_FILE,
-            '{}',
-            'utf8'
-        );
-
+        fs.writeFileSync(WARNINGS_FILE, '{}', 'utf8');
         return {};
     }
 
     try {
-        const data = fs.readFileSync(
-            WARNINGS_FILE,
-            'utf8'
-        );
+        const data = fs.readFileSync(WARNINGS_FILE, 'utf8');
 
-        if (!data.trim()) {
-            return {};
-        }
+        if (!data.trim()) return {};
 
         const parsed = JSON.parse(data);
 
-        return typeof parsed === 'object' &&
-            parsed !== null
+        return parsed && typeof parsed === 'object'
             ? parsed
             : {};
     } catch (error) {
-        console.error(
-            'Error loading warnings:',
-            error
-        );
-
+        console.error('Error loading warnings:', error);
         return {};
     }
 }
@@ -65,148 +46,93 @@ function loadWarnings() {
 function saveWarnings(warnings) {
     ensureDataDirectory();
 
-    const tempFile =
-        `${WARNINGS_FILE}.tmp`;
+    const tempFile = `${WARNINGS_FILE}.tmp`;
 
     fs.writeFileSync(
         tempFile,
-        JSON.stringify(
-            warnings,
-            null,
-            2
-        ),
+        JSON.stringify(warnings, null, 2),
         'utf8'
     );
 
-    fs.renameSync(
-        tempFile,
-        WARNINGS_FILE
-    );
+    fs.renameSync(tempFile, WARNINGS_FILE);
 }
 
 function createWarningId() {
-    return (
-        `WARN-${Date.now()}-` +
-        Math.random()
-            .toString(36)
-            .slice(2, 7)
-            .toUpperCase()
-    );
+    return `WARN-${Date.now()}-${Math.random()
+        .toString(36)
+        .slice(2, 7)
+        .toUpperCase()}`;
 }
 
 module.exports = {
     data: [
-        // =========================
-        // WARN
-        // =========================
-
         new SlashCommandBuilder()
             .setName('warn')
-            .setDescription(
-                'Warn a user'
-            )
+            .setDescription('Warn a user')
             .addUserOption(option =>
                 option
                     .setName('user')
-                    .setDescription(
-                        'The user to warn'
-                    )
+                    .setDescription('The user to warn')
                     .setRequired(true)
             )
             .addStringOption(option =>
                 option
                     .setName('reason')
-                    .setDescription(
-                        'Reason for the warning'
-                    )
+                    .setDescription('Reason for the warning')
                     .setRequired(true)
             ),
-
-        // =========================
-        // UNWARN
-        // =========================
 
         new SlashCommandBuilder()
             .setName('unwarn')
-            .setDescription(
-                'Remove a specific warning'
-            )
+            .setDescription('Remove a specific warning')
             .addUserOption(option =>
                 option
                     .setName('user')
-                    .setDescription(
-                        'The user'
-                    )
+                    .setDescription('The user')
                     .setRequired(true)
             )
             .addStringOption(option =>
                 option
                     .setName('reason')
-                    .setDescription(
-                        'Reason for removing the warning'
-                    )
+                    .setDescription('Reason for removing the warning')
                     .setRequired(true)
             ),
 
-        // =========================
-        // VIEW WARNS
-        // =========================
-
         new SlashCommandBuilder()
             .setName('viewwarns')
-            .setDescription(
-                'View a user\'s warnings'
-            )
+            .setDescription("View a user's warnings")
             .addUserOption(option =>
                 option
                     .setName('user')
-                    .setDescription(
-                        'The user'
-                    )
+                    .setDescription('The user')
                     .setRequired(true)
             )
     ],
 
     async execute(interaction) {
-        const command =
-            interaction.commandName;
+        const command = interaction.commandName;
 
-        // =========================
+        // ==========================================
         // WARN
-        // =========================
+        // ==========================================
 
         if (command === 'warn') {
-            const target =
-                interaction.options.getUser(
-                    'user'
-                );
+            const target = interaction.options.getUser('user');
+            const reason = interaction.options.getString('reason');
 
-            const reason =
-                interaction.options.getString(
-                    'reason'
-                );
+            const warnings = loadWarnings();
 
-            const warnings =
-                loadWarnings();
-
-            if (
-                !Array.isArray(
-                    warnings[target.id]
-                )
-            ) {
+            if (!Array.isArray(warnings[target.id])) {
                 warnings[target.id] = [];
             }
 
-            const userWarnings =
-                warnings[target.id];
+            const userWarnings = warnings[target.id];
 
             const warning = {
                 id: createWarningId(),
                 reason,
-                moderatorId:
-                    interaction.user.id,
-                moderatorUsername:
-                    interaction.user.username,
+                moderatorId: interaction.user.id,
+                moderatorUsername: interaction.user.username,
                 timestamp: Date.now()
             };
 
@@ -214,100 +140,77 @@ module.exports = {
 
             saveWarnings(warnings);
 
-            const warningNumber =
-                userWarnings.length;
+            const warningNumber = userWarnings.length;
 
-            const embed =
-                new EmbedBuilder()
-                    .setColor(0x355E3B)
-                    .setTitle(
-                        'Warning Issued'
-                    )
-                    .setDescription(
-                        '**A warning has been issued to this user.**'
-                    )
-                    .addFields(
-                        {
-                            name: 'User',
-                            value:
-                                `<@${target.id}>\n` +
-                                `\`${target.username}\``,
-                            inline: false
-                        },
-                        {
-                            name: 'Warning',
-                            value:
-                                `**#${warningNumber}**`,
-                            inline: false
-                        },
-                        {
-                            name: 'Reason',
-                            value:
-                                `> ${reason}`,
-                            inline: false
-                        },
-                        {
-                            name: 'Moderator',
-                            value:
-                                `<@${interaction.user.id}>\n` +
-                                `\`${interaction.user.username}\``,
-                            inline: false
-                        }
-                    )
-                    .setFooter({
-                        text:
-                            'Moderation System'
-                    })
-                    .setTimestamp();
+            const embed = new EmbedBuilder()
+                .setColor(0x355E3B)
+                .setTitle('Warning Issued')
+                .setDescription(
+                    '**A warning has been issued to this user.**'
+                )
+                .addFields(
+                    {
+                        name: 'User',
+                        value:
+                            `<@${target.id}>\n` +
+                            `\`${target.username}\``
+                    },
+                    {
+                        name: 'Warning',
+                        value: `**#${warningNumber}**`
+                    },
+                    {
+                        name: 'Reason',
+                        value: `> ${reason}`
+                    },
+                    {
+                        name: 'Moderator',
+                        value:
+                            `<@${interaction.user.id}>\n` +
+                            `\`${interaction.user.username}\``
+                    }
+                )
+                .setFooter({
+                    text: 'Moderation System'
+                })
+                .setTimestamp();
 
             await interaction.reply({
                 embeds: [embed]
             });
 
-            // DM USER
+            // DM
             try {
-                const dmEmbed =
-                    new EmbedBuilder()
-                        .setColor(0x355E3B)
-                        .setTitle(
-                            'Warning Issued'
-                        )
-                        .setDescription(
-                            `**A moderation action has been taken against your account in ${interaction.guild.name}.**`
-                        )
-                        .addFields(
-                            {
-                                name: 'Action',
-                                value:
-                                    '**Warning**',
-                                inline: false
-                            },
-                            {
-                                name:
-                                    'Warning Number',
-                                value:
-                                    `**#${warningNumber}**`,
-                                inline: false
-                            },
-                            {
-                                name: 'Reason',
-                                value:
-                                    `> ${reason}`,
-                                inline: false
-                            },
-                            {
-                                name: 'Moderator',
-                                value:
-                                    `<@${interaction.user.id}>\n` +
-                                    `\`${interaction.user.username}\``,
-                                inline: false
-                            }
-                        )
-                        .setFooter({
-                            text:
-                                'Moderation System'
-                        })
-                        .setTimestamp();
+                const dmEmbed = new EmbedBuilder()
+                    .setColor(0x355E3B)
+                    .setTitle('Warning Issued')
+                    .setDescription(
+                        `**A moderation action has been taken against your account in ${interaction.guild.name}.**`
+                    )
+                    .addFields(
+                        {
+                            name: 'Action',
+                            value: '**Warning**'
+                        },
+                        {
+                            name: 'Warning Number',
+                            value: `**#${warningNumber}**`
+                        },
+                        {
+                            name: 'Reason',
+                            value: `> ${reason}`
+                        },
+                        {
+                            name: 'Moderator',
+                            value:
+                                `<@${interaction.user.id}>\n` +
+                                `\`${interaction.user.username}\``
+                        }
+                    )
+                    .setFooter({
+                        text: 'Moderation System'
+                    })
+                    .setTimestamp();
 
                 await target.send({
                     embeds: [dmEmbed]
@@ -318,15 +221,13 @@ module.exports = {
                 );
             }
 
-            // AUDIT LOG
+            // Audit
             try {
                 await sendActionLog({
-                    client:
-                        interaction.client,
+                    client: interaction.client,
                     action: 'Warn',
                     target,
-                    moderator:
-                        interaction.user,
+                    moderator: interaction.user,
                     reason,
                     extra:
                         `**Warning Number:** ${warningNumber}\n` +
@@ -334,7 +235,7 @@ module.exports = {
                 });
             } catch (error) {
                 console.error(
-                    'Warning action log error:',
+                    'Warn audit error:',
                     error
                 );
             }
@@ -342,489 +243,413 @@ module.exports = {
             return;
         }
 
-        // =========================
+        // ==========================================
         // UNWARN
-        // =========================
+        // ==========================================
 
         if (command === 'unwarn') {
-            const target =
-                interaction.options.getUser(
-                    'user'
-                );
+            const target = interaction.options.getUser('user');
+            const reason = interaction.options.getString('reason');
 
-            const reason =
-                interaction.options.getString(
-                    'reason'
-                );
+            const warnings = loadWarnings();
 
-            const warnings =
-                loadWarnings();
+            const userWarnings = Array.isArray(
+                warnings[target.id]
+            )
+                ? warnings[target.id]
+                : [];
 
-            const userWarnings =
-                Array.isArray(
-                    warnings[target.id]
-                )
-                    ? warnings[target.id]
-                    : [];
-
-            if (
-                userWarnings.length === 0
-            ) {
-                const embed =
-                    new EmbedBuilder()
-                        .setColor(0x355E3B)
-                        .setTitle(
-                            'Warning Removal'
-                        )
-                        .setDescription(
-                            `**${target.username} has no warnings to remove.**`
-                        )
-                        .setFooter({
-                            text:
-                                'Moderation System'
-                        })
-                        .setTimestamp();
-
+            if (userWarnings.length === 0) {
                 return interaction.reply({
-                    embeds: [embed],
+                    content:
+                        `**${target.username} has no warnings to remove.**`,
                     ephemeral: true
                 });
             }
 
-            const options =
-                userWarnings
-                    .map(
-                        (
-                            warning,
-                            index
-                        ) => ({
-                            label:
-                                `Warning #${index + 1}`,
-                            description:
-                                warning.reason
-                                    .length > 100
-                                    ? `${warning.reason.slice(0, 97)}...`
-                                    : warning.reason,
-                            value:
-                                warning.id
-                        })
-                    )
-                    .slice(0, 25);
+            const options = userWarnings
+                .slice(0, 25)
+                .map((warning, index) => ({
+                    label: `Warning #${index + 1}`,
+                    description:
+                        warning.reason.length > 100
+                            ? `${warning.reason.slice(0, 97)}...`
+                            : warning.reason,
+                    value: warning.id
+                }));
 
-            const menu =
-                new StringSelectMenuBuilder()
-                    .setCustomId(
-                        `unwarn_select_${interaction.id}`
-                    )
-                    .setPlaceholder(
-                        'Select the warning to remove'
-                    )
-                    .addOptions(
-                        options
-                    );
+            const select = new StringSelectMenuBuilder()
+                .setCustomId(
+                    `unwarn_${interaction.id}`
+                )
+                .setPlaceholder(
+                    'Select the warning to remove'
+                )
+                .addOptions(options);
 
-            const row =
-                new ActionRowBuilder()
-                    .addComponents(menu);
+            const row = new ActionRowBuilder()
+                .addComponents(select);
 
-            const selectionEmbed =
-                new EmbedBuilder()
-                    .setColor(0x355E3B)
-                    .setTitle(
-                        'Remove Warning'
-                    )
-                    .setDescription(
-                        `**Select the warning you want to remove from ${target.username}.**\n\n` +
-                        `**Removal Reason**\n> ${reason}`
-                    )
-                    .setFooter({
-                        text:
-                            'Moderation System'
-                    })
-                    .setTimestamp();
+            const selectEmbed = new EmbedBuilder()
+                .setColor(0x355E3B)
+                .setTitle('Remove Warning')
+                .setDescription(
+                    `**Select the warning you want to remove from ${target.username}.**\n\n` +
+                    `**Removal Reason**\n> ${reason}`
+                )
+                .setFooter({
+                    text: 'Only you can see this menu.'
+                })
+                .setTimestamp();
 
-            // PRIVATE SELECTION
+            // PRIVATE MENU
             await interaction.reply({
-                embeds: [
-                    selectionEmbed
-                ],
+                embeds: [selectEmbed],
                 components: [row],
                 ephemeral: true
             });
 
+            let response;
+
             try {
-                const response =
-                    await interaction.channel
-                        .awaitMessageComponent({
-                            componentType: 3,
-                            time: 60000,
-                            filter:
-                                component =>
-                                    component.user.id ===
-                                        interaction.user.id &&
-                                    component.customId ===
-                                        `unwarn_select_${interaction.id}`
+                response = await interaction.fetchReply();
+
+                const collector =
+                    response.createMessageComponentCollector({
+                        componentType: ComponentType.StringSelect,
+                        time: 60000,
+                        max: 1,
+                        filter: component =>
+                            component.user.id === interaction.user.id &&
+                            component.customId ===
+                                `unwarn_${interaction.id}`
+                    });
+
+                collector.on('collect', async component => {
+                    try {
+                        const warningId =
+                            component.values[0];
+
+                        // Reload immediately before modifying.
+                        const latestWarnings =
+                            loadWarnings();
+
+                        const latestUserWarnings =
+                            Array.isArray(
+                                latestWarnings[target.id]
+                            )
+                                ? latestWarnings[target.id]
+                                : [];
+
+                        const warningIndex =
+                            latestUserWarnings.findIndex(
+                                warning =>
+                                    warning.id === warningId
+                            );
+
+                        if (warningIndex === -1) {
+                            await component.update({
+                                content:
+                                    '**That warning no longer exists.**',
+                                embeds: [],
+                                components: []
+                            });
+
+                            return;
+                        }
+
+                        const removedWarning =
+                            latestUserWarnings[warningIndex];
+
+                        const previousCount =
+                            latestUserWarnings.length;
+
+                        latestUserWarnings.splice(
+                            warningIndex,
+                            1
+                        );
+
+                        latestWarnings[target.id] =
+                            latestUserWarnings;
+
+                        saveWarnings(latestWarnings);
+
+                        const newCount =
+                            latestUserWarnings.length;
+
+                        // Remove the private dropdown.
+                        await component.update({
+                            content:
+                                '**Warning selected. Processing...**',
+                            embeds: [],
+                            components: []
                         });
 
-                const warningId =
-                    response.values[0];
+                        // ==================================
+                        // PUBLIC FINAL ACTION
+                        // ==================================
 
-                // Reload from disk so we use
-                // the latest persistent data.
-                const latestWarnings =
-                    loadWarnings();
+                        const publicEmbed =
+                            new EmbedBuilder()
+                                .setColor(0x355E3B)
+                                .setTitle('Warning Removed')
+                                .setDescription(
+                                    '**A specific warning has been removed from this user.**'
+                                )
+                                .addFields(
+                                    {
+                                        name: 'User',
+                                        value:
+                                            `<@${target.id}>\n` +
+                                            `\`${target.username}\``
+                                    },
+                                    {
+                                        name: 'Warning Removed',
+                                        value:
+                                            `**${removedWarning.id}**`
+                                    },
+                                    {
+                                        name: 'Original Reason',
+                                        value:
+                                            `> ${removedWarning.reason}`
+                                    },
+                                    {
+                                        name: 'Previous Warnings',
+                                        value:
+                                            `**${previousCount}**`
+                                    },
+                                    {
+                                        name: 'Current Warnings',
+                                        value:
+                                            `**${newCount}**`
+                                    },
+                                    {
+                                        name: 'Reason',
+                                        value:
+                                            `> ${reason}`
+                                    },
+                                    {
+                                        name: 'Moderator',
+                                        value:
+                                            `<@${interaction.user.id}>\n` +
+                                            `\`${interaction.user.username}\``
+                                    }
+                                )
+                                .setFooter({
+                                    text:
+                                        'Moderation System'
+                                })
+                                .setTimestamp();
 
-                const latestUserWarnings =
-                    Array.isArray(
-                        latestWarnings[
-                            target.id
-                        ]
-                    )
-                        ? latestWarnings[
-                              target.id
-                          ]
-                        : [];
+                        // This is deliberately a NEW PUBLIC message.
+                        await interaction.channel.send({
+                            embeds: [publicEmbed]
+                        });
 
-                const warningIndex =
-                    latestUserWarnings.findIndex(
-                        warning =>
-                            warning.id ===
-                            warningId
-                    );
+                        // ==================================
+                        // DM
+                        // ==================================
 
-                if (
-                    warningIndex === -1
-                ) {
-                    await response.update({
-                        content:
-                            '**That warning could not be found.**',
-                        embeds: [],
-                        components: []
-                    });
+                        try {
+                            const dmEmbed =
+                                new EmbedBuilder()
+                                    .setColor(0x355E3B)
+                                    .setTitle(
+                                        'Warning Removed'
+                                    )
+                                    .setDescription(
+                                        `**A moderation action has been taken against your account in ${interaction.guild.name}.**`
+                                    )
+                                    .addFields(
+                                        {
+                                            name: 'Action',
+                                            value:
+                                                '**Warning Removed**'
+                                        },
+                                        {
+                                            name:
+                                                'Original Warning',
+                                            value:
+                                                `> ${removedWarning.reason}`
+                                        },
+                                        {
+                                            name:
+                                                'Previous Warnings',
+                                            value:
+                                                `**${previousCount}**`
+                                        },
+                                        {
+                                            name:
+                                                'Current Warnings',
+                                            value:
+                                                `**${newCount}**`
+                                        },
+                                        {
+                                            name: 'Reason',
+                                            value:
+                                                `> ${reason}`
+                                        },
+                                        {
+                                            name:
+                                                'Moderator',
+                                            value:
+                                                `<@${interaction.user.id}>\n` +
+                                                `\`${interaction.user.username}\``
+                                        }
+                                    )
+                                    .setFooter({
+                                        text:
+                                            'Moderation System'
+                                    })
+                                    .setTimestamp();
 
-                    return;
-                }
+                            await target.send({
+                                embeds: [dmEmbed]
+                            });
+                        } catch {
+                            console.log(
+                                `Could not DM ${target.username}.`
+                            );
+                        }
 
-                const removedWarning =
-                    latestUserWarnings[
-                        warningIndex
-                    ];
+                        // ==================================
+                        // AUDIT LOG
+                        // ==================================
 
-                const previousCount =
-                    latestUserWarnings.length;
+                        try {
+                            await sendActionLog({
+                                client:
+                                    interaction.client,
+                                action:
+                                    'Unwarn',
+                                target,
+                                moderator:
+                                    interaction.user,
+                                reason,
+                                extra:
+                                    `**Removed Warning:** ${removedWarning.id}\n` +
+                                    `**Original Reason:** ${removedWarning.reason}\n` +
+                                    `**Previous Warnings:** ${previousCount}\n` +
+                                    `**Current Warnings:** ${newCount}`
+                            });
+                        } catch (error) {
+                            console.error(
+                                'Unwarn audit error:',
+                                error
+                            );
+                        }
 
-                latestUserWarnings.splice(
-                    warningIndex,
-                    1
-                );
+                    } catch (error) {
+                        console.error(
+                            'Unwarn processing error:',
+                            error
+                        );
 
-                latestWarnings[
-                    target.id
-                ] = latestUserWarnings;
-
-                saveWarnings(
-                    latestWarnings
-                );
-
-                const newCount =
-                    latestUserWarnings.length;
-
-                // PRIVATE DROPDOWN MESSAGE
-                await response.update({
-                    content:
-                        '**Warning selected.** The final action has been posted publicly.',
-                    embeds: [],
-                    components: []
+                        try {
+                            await component.update({
+                                content:
+                                    '**Something went wrong while removing that warning.**',
+                                embeds: [],
+                                components: []
+                            });
+                        } catch {}
+                    }
                 });
 
-                // =========================
-                // PUBLIC FINAL ACTION
-                // =========================
-
-                const resultEmbed =
-                    new EmbedBuilder()
-                        .setColor(0x355E3B)
-                        .setTitle(
-                            'Warning Removed'
-                        )
-                        .setDescription(
-                            '**A specific warning has been removed from this user.**'
-                        )
-                        .addFields(
-                            {
-                                name: 'User',
-                                value:
-                                    `<@${target.id}>\n` +
-                                    `\`${target.username}\``,
-                                inline: false
-                            },
-                            {
-                                name:
-                                    'Warning Removed',
-                                value:
-                                    `**${removedWarning.id}**`,
-                                inline: false
-                            },
-                            {
-                                name:
-                                    'Original Reason',
-                                value:
-                                    `> ${removedWarning.reason}`,
-                                inline: false
-                            },
-                            {
-                                name:
-                                    'Previous Warnings',
-                                value:
-                                    `**${previousCount}**`,
-                                inline: false
-                            },
-                            {
-                                name:
-                                    'Current Warnings',
-                                value:
-                                    `**${newCount}**`,
-                                inline: false
-                            },
-                            {
-                                name: 'Reason',
-                                value:
-                                    `> ${reason}`,
-                                inline: false
-                            },
-                            {
-                                name:
-                                    'Moderator',
-                                value:
-                                    `<@${interaction.user.id}>\n` +
-                                    `\`${interaction.user.username}\``,
-                                inline: false
-                            }
-                        )
-                        .setFooter({
-                            text:
-                                'Moderation System'
-                        })
-                        .setTimestamp();
-
-                // PUBLIC MESSAGE
-                await interaction.channel.send({
-                    embeds: [
-                        resultEmbed
-                    ]
+                collector.on('end', async collected => {
+                    if (collected.size === 0) {
+                        try {
+                            await interaction.editReply({
+                                content:
+                                    '**Warning selection expired. Run `/unwarn` again.**',
+                                embeds: [],
+                                components: []
+                            });
+                        } catch {}
+                    }
                 });
-
-                // =========================
-                // DM USER
-                // =========================
-
-                try {
-                    const dmEmbed =
-                        new EmbedBuilder()
-                            .setColor(
-                                0x355E3B
-                            )
-                            .setTitle(
-                                'Warning Removed'
-                            )
-                            .setDescription(
-                                `**A moderation action has been taken against your account in ${interaction.guild.name}.**`
-                            )
-                            .addFields(
-                                {
-                                    name:
-                                        'Action',
-                                    value:
-                                        '**Warning Removed**',
-                                    inline: false
-                                },
-                                {
-                                    name:
-                                        'Original Warning',
-                                    value:
-                                        `> ${removedWarning.reason}`,
-                                    inline: false
-                                },
-                                {
-                                    name:
-                                        'Previous Warnings',
-                                    value:
-                                        `**${previousCount}**`,
-                                    inline: false
-                                },
-                                {
-                                    name:
-                                        'Current Warnings',
-                                    value:
-                                        `**${newCount}**`,
-                                    inline: false
-                                },
-                                {
-                                    name:
-                                        'Reason',
-                                    value:
-                                        `> ${reason}`,
-                                    inline: false
-                                },
-                                {
-                                    name:
-                                        'Moderator',
-                                    value:
-                                        `<@${interaction.user.id}>\n` +
-                                        `\`${interaction.user.username}\``,
-                                    inline: false
-                                }
-                            )
-                            .setFooter({
-                                text:
-                                    'Moderation System'
-                            })
-                            .setTimestamp();
-
-                    await target.send({
-                        embeds: [
-                            dmEmbed
-                        ]
-                    });
-                } catch {
-                    console.log(
-                        `Could not DM ${target.username}.`
-                    );
-                }
-
-                // =========================
-                // AUDIT LOG
-                // =========================
-
-                try {
-                    await sendActionLog({
-                        client:
-                            interaction.client,
-                        action:
-                            'Unwarn',
-                        target,
-                        moderator:
-                            interaction.user,
-                        reason,
-                        extra:
-                            `**Removed Warning:** ${removedWarning.id}\n` +
-                            `**Original Reason:** ${removedWarning.reason}\n` +
-                            `**Previous Warnings:** ${previousCount}\n` +
-                            `**Current Warnings:** ${newCount}`
-                    });
-                } catch (error) {
-                    console.error(
-                        'Unwarn action log error:',
-                        error
-                    );
-                }
 
             } catch (error) {
                 console.error(
-                    'Unwarn selection error:',
+                    'Unwarn collector error:',
                     error
                 );
 
-                await interaction.editReply({
-                    content:
-                        '**The warning selection expired.** Please run `/unwarn` again.',
-                    embeds: [],
-                    components: []
-                }).catch(() => {});
+                try {
+                    await interaction.editReply({
+                        content:
+                            '**The warning selection could not be opened. Please try again.**',
+                        embeds: [],
+                        components: []
+                    });
+                } catch {}
             }
 
             return;
         }
 
-        // =========================
+        // ==========================================
         // VIEW WARNS
-        // =========================
+        // ==========================================
 
         if (command === 'viewwarns') {
-            const target =
-                interaction.options.getUser(
-                    'user'
-                );
+            const target = interaction.options.getUser('user');
 
-            const warnings =
-                loadWarnings();
+            const warnings = loadWarnings();
 
-            const userWarnings =
-                Array.isArray(
-                    warnings[target.id]
-                )
-                    ? warnings[target.id]
-                    : [];
+            const userWarnings = Array.isArray(
+                warnings[target.id]
+            )
+                ? warnings[target.id]
+                : [];
 
-            if (
-                userWarnings.length === 0
-            ) {
-                const embed =
-                    new EmbedBuilder()
-                        .setColor(0x355E3B)
-                        .setTitle(
-                            'Warnings'
-                        )
-                        .setDescription(
-                            `**${target.username} has no warnings.**`
-                        )
-                        .setFooter({
-                            text:
-                                'Moderation System'
-                        })
-                        .setTimestamp();
+            if (userWarnings.length === 0) {
+                const embed = new EmbedBuilder()
+                    .setColor(0x355E3B)
+                    .setTitle('Warnings')
+                    .setDescription(
+                        `**${target.username} has no warnings.**`
+                    )
+                    .setFooter({
+                        text: 'Moderation System'
+                    })
+                    .setTimestamp();
 
                 return interaction.reply({
                     embeds: [embed]
                 });
             }
 
-            const warningList =
-                userWarnings
-                    .map(
-                        (
-                            warning,
-                            index
-                        ) => {
-                            return (
-                                `**Warning #${index + 1}**\n` +
-                                `**ID:** \`${warning.id}\`\n` +
-                                `**Reason:** ${warning.reason}\n` +
-                                `**Moderator:** <@${warning.moderatorId}>\n` +
-                                `**Date:** <t:${Math.floor(
-                                    warning.timestamp /
-                                        1000
-                                )}:F>`
-                            );
-                        }
-                    )
-                    .join('\n\n');
+            const warningList = userWarnings
+                .map((warning, index) =>
+                    [
+                        `**Warning #${index + 1}**`,
+                        `**ID:** \`${warning.id}\``,
+                        `**Reason:** ${warning.reason}`,
+                        `**Moderator:** <@${warning.moderatorId}>`,
+                        `**Date:** <t:${Math.floor(
+                            warning.timestamp / 1000
+                        )}:F>`
+                    ].join('\n')
+                )
+                .join('\n\n');
 
-            const embed =
-                new EmbedBuilder()
-                    .setColor(0x355E3B)
-                    .setTitle(
-                        'Warnings'
-                    )
-                    .setDescription(
-                        `**${target.username}'s Warnings**\n\n` +
-                        warningList.slice(
-                            0,
-                            3800
-                        )
-                    )
-                    .addFields({
-                        name:
-                            'Total Warnings',
-                        value:
-                            `**${userWarnings.length}**`,
-                        inline: false
-                    })
-                    .setFooter({
-                        text:
-                            'Moderation System'
-                    })
-                    .setTimestamp();
+            const embed = new EmbedBuilder()
+                .setColor(0x355E3B)
+                .setTitle('Warnings')
+                .setDescription(
+                    `**${target.username}'s Warnings**\n\n` +
+                    warningList.slice(0, 3800)
+                )
+                .addFields({
+                    name: 'Total Warnings',
+                    value:
+                        `**${userWarnings.length}**`
+                })
+                .setFooter({
+                    text: 'Moderation System'
+                })
+                .setTimestamp();
 
             return interaction.reply({
                 embeds: [embed]
