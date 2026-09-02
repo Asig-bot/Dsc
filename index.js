@@ -15,7 +15,9 @@ const commands = [
 
 const rest = new REST({ version: '10' }).setToken(TOKEN);
 
-(async () => {
+client.once('clientReady', async () => {
+    console.log(`Bot is online as ${client.user.tag}`);
+
     try {
         console.log('Registering commands...');
 
@@ -27,36 +29,6 @@ const rest = new REST({ version: '10' }).setToken(TOKEN);
         console.log('Commands registered.');
     } catch (error) {
         console.error('Command registration error:', error);
-    }
-})();
-
-client.once('clientReady', () => {
-    console.log(`Bot is online as ${client.user.tag}`);
-});
-
-client.on('interactionCreate', async interaction => {
-    if (!interaction.isChatInputCommand()) {
-        return;
-    }
-
-    if (interaction.commandName === 'profile') {
-        try {
-            await profile.execute(interaction);
-        } catch (error) {
-            console.error('Profile command error:', error);
-
-            if (interaction.replied || interaction.deferred) {
-                await interaction.followUp({
-                    content: 'There was an error while executing this command.',
-                    ephemeral: true
-                });
-            } else {
-                await interaction.reply({
-                    content: 'There was an error while executing this command.',
-                    ephemeral: true
-                });
-            }
-        }
     }
 });
 
