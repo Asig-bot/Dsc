@@ -3,33 +3,53 @@ const fs = require('fs');
 const path = require('path');
 const { sendActionLog } = require('./actionlogs.js');
 
-const DATA_DIR = process.env.RAILWAY_ENVIRONMENT
-    ? '/app/data'
-    : path.join(__dirname, 'data');
-
+const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
 const MARKS_FILE = path.join(DATA_DIR, 'marks.json');
 
-function loadMarks() {
+function ensureDataDirectory() {
     if (!fs.existsSync(DATA_DIR)) {
         fs.mkdirSync(DATA_DIR, { recursive: true });
     }
+}
+
+function loadMarks() {
+    ensureDataDirectory();
 
     if (!fs.existsSync(MARKS_FILE)) {
-        fs.writeFileSync(MARKS_FILE, '{}');
+        fs.writeFileSync(MARKS_FILE, '{}', 'utf8');
+        return {};
     }
 
-    return JSON.parse(fs.readFileSync(MARKS_FILE, 'utf8'));
+    try {
+        const data = fs.readFileSync(MARKS_FILE, 'utf8');
+
+        if (!data.trim()) {
+            return {};
+        }
+
+        const parsed = JSON.parse(data);
+
+        return typeof parsed === 'object' && parsed !== null
+            ? parsed
+            : {};
+    } catch (error) {
+        console.error('Error loading marks:', error);
+        return {};
+    }
 }
 
 function saveMarks(marks) {
-    if (!fs.existsSync(DATA_DIR)) {
-        fs.mkdirSync(DATA_DIR, { recursive: true });
-    }
+    ensureDataDirectory();
+
+    const tempFile = `${MARKS_FILE}.tmp`;
 
     fs.writeFileSync(
-        MARKS_FILE,
-        JSON.stringify(marks, null, 2)
+        tempFile,
+        JSON.stringify(marks, null, 2),
+        'utf8'
     );
+
+    fs.renameSync(tempFile, MARKS_FILE);
 }
 
 module.exports = {
@@ -84,7 +104,10 @@ module.exports = {
 
         const marks = loadMarks();
 
-        if (!marks[user.id]) {
+        if (
+            typeof marks[user.id] !== 'number' ||
+            Number.isNaN(marks[user.id])
+        ) {
             marks[user.id] = 0;
         }
 
@@ -103,19 +126,22 @@ module.exports = {
 
         saveMarks(marks);
 
-        const actionText = action === 'add'
-            ? 'Add Marks'
-            : 'Remove Marks';
+        const actionText =
+            action === 'add'
+                ? 'Add Marks'
+                : 'Remove Marks';
 
-        const amountText = action === 'add'
-            ? `+${amount}`
-            : `-${amount}`;
+        const amountText =
+            action === 'add'
+                ? `+${amount}`
+                : `-${amount}`;
 
-        // Public response
         const embed = new EmbedBuilder()
             .setColor(0x355E3B)
             .setTitle('Marks Updated')
-            .setDescription(`**${actionText}**`)
+            .setDescription(
+                '**The user\'s marks have been updated.**'
+            )
             .addFields(
                 {
                     name: 'User',
@@ -135,10 +161,13 @@ module.exports = {
                     inline: false
                 },
                 {
-                    name: 'Marks',
-                    value:
-                        `\`${previousMarks}\` → ` +
-                        `**\`${newMarks}\`**`,
+                    name: 'Previous Marks',
+                    value: `\`${previousMarks}\``,
+                    inline: false
+                },
+                {
+                    name: 'New Marks',
+                    value: `**\`${newMarks}\`**`,
                     inline: false
                 },
                 {
@@ -163,13 +192,12 @@ module.exports = {
             embeds: [embed]
         });
 
-        // DM the affected user
         try {
             const dmEmbed = new EmbedBuilder()
                 .setColor(0x355E3B)
                 .setTitle('Marks Updated')
                 .setDescription(
-                    `A moderation action has been taken against your account in **${interaction.guild.name}**.`
+                    `**A moderation action has been taken against your account in ${interaction.guild.name}.**`
                 )
                 .addFields(
                     {
@@ -213,25 +241,26 @@ module.exports = {
             await user.send({
                 embeds: [dmEmbed]
             });
-
         } catch (error) {
             console.log(
                 `Could not DM ${user.username}. Their DMs may be closed.`
             );
         }
 
-        // Send moderation log
-        await sendActionLog({
-            client: interaction.client,
-            action: actionText,
-            target: user,
-            moderator: interaction.user,
-            reason,
-            amount,
-            channel: interaction.channel,
-            extra:
-                `**Previous Marks:** ${previousMarks}\n` +
-                `**New Marks:** ${newMarks}`
-        });
+        try {
+            await sendActionLog({
+                client: interaction.client,
+                action: actionText,
+                target: user,
+                moderator: interaction.user,
+                reason,
+                amount,
+                extra:
+                    `**Previous Marks:** ${previousMarks}\n` +
+                    `**New Marks:** ${newMarks}`
+            });
+        } catch (error) {
+            console.error('Mark action log error:', error);
+        }
     }
 };

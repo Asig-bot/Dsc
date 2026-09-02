@@ -1,4 +1,9 @@
-const { Client, GatewayIntentBits, REST, Routes } = require('discord.js');
+const {
+    Client,
+    GatewayIntentBits,
+    REST,
+    Routes
+} = require('discord.js');
 
 const profile = require('./profile.js');
 const marks = require('./mark.js');
@@ -27,20 +32,64 @@ client.once('clientReady', async () => {
         console.log('Registering commands...');
 
         await rest.put(
-            Routes.applicationGuildCommands(CLIENT_ID, GUILD_ID),
-            { body: commands }
+            Routes.applicationGuildCommands(
+                CLIENT_ID,
+                GUILD_ID
+            ),
+            {
+                body: commands
+            }
         );
 
         console.log('Commands registered.');
     } catch (error) {
-        console.error('Command registration error:', error);
+        console.error(
+            'Command registration error:',
+            error
+        );
     }
 });
 
 client.on('interactionCreate', async interaction => {
-    if (!interaction.isChatInputCommand()) return;
-
     try {
+        // =========================
+        // AUTOCOMPLETE
+        // =========================
+
+        if (interaction.isAutocomplete()) {
+            if (warn.autocomplete) {
+                await warn.autocomplete(interaction);
+            }
+
+            return;
+        }
+
+        // =========================
+        // WARNING DROPDOWN
+        // =========================
+
+        if (interaction.isStringSelectMenu()) {
+            if (
+                interaction.customId.startsWith(
+                    'unwarn_select_'
+                )
+            ) {
+                // The actual dropdown processing is handled
+                // by the collector inside warn.js.
+                return;
+            }
+
+            return;
+        }
+
+        // =========================
+        // SLASH COMMANDS
+        // =========================
+
+        if (!interaction.isChatInputCommand()) {
+            return;
+        }
+
         if (interaction.commandName === 'profile') {
             await profile.execute(interaction);
             return;
@@ -61,16 +110,41 @@ client.on('interactionCreate', async interaction => {
         }
 
     } catch (error) {
-        console.error('Command error:', error);
+        console.error(
+            'Interaction error:',
+            error
+        );
 
-        if (!interaction.replied && !interaction.deferred) {
-            await interaction.reply({
-                content: 'There was an error while executing this command.',
-                ephemeral: true
-            });
+        try {
+            if (
+                interaction.replied ||
+                interaction.deferred
+            ) {
+                await interaction.followUp({
+                    content:
+                        'There was an error while executing this command.',
+                    ephemeral: true
+                });
+            } else {
+                await interaction.reply({
+                    content:
+                        'There was an error while executing this command.',
+                    ephemeral: true
+                });
+            }
+        } catch (replyError) {
+            console.error(
+                'Could not send error response:',
+                replyError
+            );
         }
     }
 });
 
 client.login(TOKEN)
-    .catch(error => console.error('Login error:', error));
+    .catch(error => {
+        console.error(
+            'Login error:',
+            error
+        );
+    });
