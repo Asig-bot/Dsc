@@ -27,54 +27,84 @@ const {
 } = require('./permissions.js');
 
 const TOKEN = process.env.TOKEN;
+
 const CLIENT_ID = '1544390003323314206';
 const GUILD_ID = '1534633414227919090';
 
+if (!TOKEN) {
+    console.error('❌ TOKEN environment variable is missing.');
+    process.exit(1);
+}
+
 const client = new Client({
     intents: [
-        GatewayIntentBits.Guilds,
-        GatewayIntentBits.GuildMessages,
-        GatewayIntentBits.MessageContent,
-        GatewayIntentBits.GuildMembers
+        GatewayIntentBits.Guilds
     ]
 });
 
-function commandData(command) {
-    if (Array.isArray(command.data)) {
-        return command.data.map(cmd => cmd.toJSON());
-    }
-
-    return [command.data.toJSON()];
-}
+// ==========================================
+// COMMAND DATA
+// ==========================================
 
 const commands = [
-    ...commandData(profile),
-    ...commandData(marks),
-    ...commandData(purge),
-    ...commandData(warn),
-    ...commandData(ban),
-    ...commandData(kick),
-    ...commandData(timeout),
-    ...commandData(lock),
-    ...commandData(history),
-    ...commandData(modlogs),
-    ...commandData(cases),
-    ...commandData(staffhistory),
-    ...commandData(notes)
+    // Profile
+    profile.data.toJSON(),
+
+    // Marks
+    marks.data.toJSON(),
+
+    // Purge
+    purge.data.toJSON(),
+
+    // Warnings
+    ...warn.data.map(command => command.toJSON()),
+
+    // Ban / Unban
+    ...ban.data.map(command => command.toJSON()),
+
+    // Kick
+    kick.data.toJSON(),
+
+    // Timeout / Untimeout
+    ...timeout.data.map(command => command.toJSON()),
+
+    // Lock / Unlock
+    ...lock.data.map(command => command.toJSON()),
+
+    // History
+    history.data.toJSON(),
+
+    // Modlogs
+    modlogs.data.toJSON(),
+
+    // Cases
+    cases.data.toJSON(),
+
+    // Staff History
+    staffhistory.data.toJSON(),
+
+    // Notes
+    notes.data.toJSON()
 ];
+
+// ==========================================
+// REST
+// ==========================================
 
 const rest = new REST({
     version: '10'
 }).setToken(TOKEN);
 
-client.once('clientReady', async () => {
+// ==========================================
+// READY
+// ==========================================
 
+client.once('clientReady', async () => {
     console.log(
         `Bot is online as ${client.user.tag}`
     );
 
     try {
-
         console.log(
             'Registering commands...'
         );
@@ -94,14 +124,16 @@ client.once('clientReady', async () => {
         );
 
     } catch (error) {
-
         console.error(
             'Command registration error:',
             error
         );
-
     }
 });
+
+// ==========================================
+// INTERACTIONS
+// ==========================================
 
 client.on(
     'interactionCreate',
@@ -109,9 +141,20 @@ client.on(
 
         try {
 
+            // ==========================================
+            // AUTOCOMPLETE
+            // ==========================================
+
             if (interaction.isAutocomplete()) {
 
-                if (warn.autocomplete) {
+                if (
+                    warn.autocomplete &&
+                    (
+                        interaction.commandName === 'warn' ||
+                        interaction.commandName === 'unwarn' ||
+                        interaction.commandName === 'viewwarns'
+                    )
+                ) {
                     await warn.autocomplete(
                         interaction
                     );
@@ -120,6 +163,10 @@ client.on(
                 return;
             }
 
+            // ==========================================
+            // ONLY HANDLE SLASH COMMANDS
+            // ==========================================
+
             if (!interaction.isChatInputCommand()) {
                 return;
             }
@@ -127,7 +174,19 @@ client.on(
             const commandName =
                 interaction.commandName;
 
+            // ==========================================
+            // RANK PERMISSION CHECK
+            // ==========================================
+
             if (COMMAND_RANKS[commandName]) {
+
+                if (!interaction.guild) {
+                    return interaction.reply({
+                        content:
+                            '❌ This command can only be used in a server.',
+                        flags: MessageFlags.Ephemeral
+                    });
+                }
 
                 const member =
                     await interaction.guild.members.fetch(
@@ -140,31 +199,44 @@ client.on(
                         commandName
                     )
                 ) {
-
                     return interaction.reply({
                         content:
                             '❌ You do not have the required rank to use this command.',
-                        flags:
-                            MessageFlags.Ephemeral
+                        flags: MessageFlags.Ephemeral
                     });
-
                 }
             }
+
+            // ==========================================
+            // PROFILE
+            // ==========================================
 
             if (commandName === 'profile') {
                 await profile.execute(interaction);
                 return;
             }
 
+            // ==========================================
+            // MARKS
+            // ==========================================
+
             if (commandName === 'marks') {
                 await marks.execute(interaction);
                 return;
             }
 
+            // ==========================================
+            // PURGE
+            // ==========================================
+
             if (commandName === 'purge') {
                 await purge.execute(interaction);
                 return;
             }
+
+            // ==========================================
+            // WARN / UNWARN / VIEWWARNS
+            // ==========================================
 
             if (
                 commandName === 'warn' ||
@@ -175,6 +247,10 @@ client.on(
                 return;
             }
 
+            // ==========================================
+            // BAN / UNBAN
+            // ==========================================
+
             if (
                 commandName === 'ban' ||
                 commandName === 'unban'
@@ -183,10 +259,18 @@ client.on(
                 return;
             }
 
+            // ==========================================
+            // KICK
+            // ==========================================
+
             if (commandName === 'kick') {
                 await kick.execute(interaction);
                 return;
             }
+
+            // ==========================================
+            // TIMEOUT / UNTIMEOUT
+            // ==========================================
 
             if (
                 commandName === 'timeout' ||
@@ -196,6 +280,10 @@ client.on(
                 return;
             }
 
+            // ==========================================
+            // LOCK / UNLOCK
+            // ==========================================
+
             if (
                 commandName === 'lock' ||
                 commandName === 'unlock'
@@ -204,25 +292,45 @@ client.on(
                 return;
             }
 
+            // ==========================================
+            // HISTORY
+            // ==========================================
+
             if (commandName === 'history') {
                 await history.execute(interaction);
                 return;
             }
+
+            // ==========================================
+            // MODLOGS
+            // ==========================================
 
             if (commandName === 'modlogs') {
                 await modlogs.execute(interaction);
                 return;
             }
 
+            // ==========================================
+            // CASES
+            // ==========================================
+
             if (commandName === 'cases') {
                 await cases.execute(interaction);
                 return;
             }
 
+            // ==========================================
+            // STAFF HISTORY
+            // ==========================================
+
             if (commandName === 'staffhistory') {
                 await staffhistory.execute(interaction);
                 return;
             }
+
+            // ==========================================
+            // NOTES
+            // ==========================================
 
             if (
                 commandName === 'notes' ||
@@ -232,6 +340,14 @@ client.on(
                 await notes.execute(interaction);
                 return;
             }
+
+            // ==========================================
+            // UNKNOWN COMMAND
+            // ==========================================
+
+            console.warn(
+                `Unknown command received: ${commandName}`
+            );
 
         } catch (error) {
 
@@ -246,38 +362,41 @@ client.on(
                     interaction.replied ||
                     interaction.deferred
                 ) {
-
                     await interaction.followUp({
                         content:
                             '❌ There was an error while executing this command.',
-                        flags:
-                            MessageFlags.Ephemeral
+                        flags: MessageFlags.Ephemeral
                     });
 
                 } else {
-
                     await interaction.reply({
                         content:
                             '❌ There was an error while executing this command.',
-                        flags:
-                            MessageFlags.Ephemeral
+                        flags: MessageFlags.Ephemeral
                     });
-
                 }
 
-            } catch {}
-
+            } catch (replyError) {
+                console.error(
+                    'Error sending error response:',
+                    replyError
+                );
+            }
         }
-
     }
 );
 
-client.login(TOKEN)
-    .catch(error => {
+// ==========================================
+// LOGIN
+// ==========================================
 
+client.login(TOKEN)
+    .then(() => {
+        console.log('Login successful.');
+    })
+    .catch(error => {
         console.error(
             'Login error:',
             error
         );
-
     });
