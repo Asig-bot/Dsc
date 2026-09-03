@@ -8,6 +8,7 @@ const RANKS = [
 ];
 
 const COMMAND_RANKS = {
+    // Moderator+
     profile: 'Moderator',
     warn: 'Moderator',
     unwarn: 'Moderator',
@@ -15,11 +16,22 @@ const COMMAND_RANKS = {
     timeout: 'Moderator',
     untimeout: 'Moderator',
     purge: 'Moderator',
+    lock: 'Moderator',
+    unlock: 'Moderator',
 
+    // Administrator+
     marks: 'Administrator',
     ban: 'Administrator',
     unban: 'Administrator',
-    kick: 'Administrator'
+    kick: 'Administrator',
+
+    history: 'Administrator',
+    modlogs: 'Administrator',
+    cases: 'Administrator',
+    staffhistory: 'Administrator',
+    notes: 'Administrator',
+    addnote: 'Administrator',
+    removenote: 'Administrator'
 };
 
 function getMemberRank(member) {
@@ -60,18 +72,24 @@ function canModerateTarget(moderator, target) {
     const moderatorRank = getMemberRank(moderator);
     const targetRank = getMemberRank(target);
 
+    // Founder can do absolutely everything,
+    // including acting on themselves and other Founders.
     if (moderatorRank === RANKS.indexOf('Founder')) {
         return true;
     }
 
-    if (moderatorRank === -1) {
-        return targetRank === -1;
-    }
-
+    // Target is not staff.
     if (targetRank === -1) {
         return true;
     }
 
+    // Moderator is not a recognized staff member.
+    if (moderatorRank === -1) {
+        return false;
+    }
+
+    // Staff can only act on staff below their own rank.
+    // Same rank and higher are protected.
     return moderatorRank > targetRank;
 }
 
