@@ -60,18 +60,18 @@ function canModerateTarget(moderator, target) {
     const moderatorRank = getMemberRank(moderator);
     const targetRank = getMemberRank(target);
 
-    // Normal members can be moderated.
+    if (moderatorRank === RANKS.indexOf('Founder')) {
+        return true;
+    }
+
+    if (moderatorRank === -1) {
+        return targetRank === -1;
+    }
+
     if (targetRank === -1) {
         return true;
     }
 
-    // Someone without a recognized staff rank
-    // cannot moderate staff.
-    if (moderatorRank === -1) {
-        return false;
-    }
-
-    // Cannot moderate same rank or higher.
     return moderatorRank > targetRank;
 }
 
