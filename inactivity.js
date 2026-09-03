@@ -4,7 +4,8 @@ const {
     ActionRowBuilder,
     StringSelectMenuBuilder,
     ButtonBuilder,
-    ButtonStyle
+    ButtonStyle,
+    MessageFlags
 } = require('discord.js');
 
 const INACTIVITY_CHANNEL_ID = '1545029046373453885';
@@ -29,7 +30,7 @@ async function execute(interaction) {
         if (!interaction.guild) {
             return interaction.reply({
                 content: 'This command can only be used in a server.',
-                ephemeral: true
+                flags: MessageFlags.Ephemeral
             });
         }
 
@@ -56,7 +57,7 @@ async function execute(interaction) {
         await interaction.reply({
             content: 'Select how long you will be inactive.',
             components: [row],
-            ephemeral: true
+            flags: MessageFlags.Ephemeral
         });
 
         interaction.client.inactivityReasons ??= new Map();
@@ -68,13 +69,14 @@ async function execute(interaction) {
                 createdAt: Date.now()
             }
         );
+
     } catch (error) {
         console.error('Inactivity command error:', error);
 
         if (!interaction.replied && !interaction.deferred) {
             await interaction.reply({
                 content: 'There was an error starting your inactivity request.',
-                ephemeral: true
+                flags: MessageFlags.Ephemeral
             });
         }
     }
@@ -92,14 +94,20 @@ async function handleDurationSelect(interaction) {
             return;
         }
 
+        // IMPORTANT:
+        // Acknowledge the select menu immediately.
+        // This prevents Discord from showing:
+        // "Application did not respond."
+        await interaction.deferUpdate();
+
         const userId =
             interaction.customId.split(':')[1];
 
         if (interaction.user.id !== userId) {
-            return interaction.reply({
+            return interaction.editReply({
                 content:
                     'This inactivity selector belongs to another user.',
-                ephemeral: true
+                components: []
             });
         }
 
@@ -111,10 +119,10 @@ async function handleDurationSelect(interaction) {
             days < 1 ||
             days > MAX_INACTIVITY_DAYS
         ) {
-            return interaction.reply({
+            return interaction.editReply({
                 content:
                     `The inactivity period must be between 1 and ${MAX_INACTIVITY_DAYS} days.`,
-                ephemeral: true
+                components: []
             });
         }
 
@@ -124,7 +132,7 @@ async function handleDurationSelect(interaction) {
             );
 
         if (!stored) {
-            return interaction.update({
+            return interaction.editReply({
                 content:
                     'Your inactivity request expired. Please run /inactivity again.',
                 components: []
@@ -139,7 +147,7 @@ async function handleDurationSelect(interaction) {
                 interaction.user.id
             );
 
-            return interaction.update({
+            return interaction.editReply({
                 content:
                     'Your inactivity request expired. Please run /inactivity again.',
                 components: []
@@ -150,7 +158,7 @@ async function handleDurationSelect(interaction) {
             `${interaction.guild.id}:${interaction.user.id}`;
 
         if (processingRequests.has(requestKey)) {
-            return interaction.update({
+            return interaction.editReply({
                 content:
                     'Your inactivity request is already being processed.',
                 components: []
@@ -169,7 +177,7 @@ async function handleDurationSelect(interaction) {
                 !requestChannel ||
                 !requestChannel.isTextBased()
             ) {
-                return interaction.update({
+                return interaction.editReply({
                     content:
                         'The inactivity request channel could not be found.',
                     components: []
@@ -271,27 +279,38 @@ async function handleDurationSelect(interaction) {
                 interaction.user.id
             );
 
-            await interaction.update({
+            await interaction.editReply({
                 content:
                     'Your inactivity request has been submitted for review.',
                 components: []
             });
+
         } finally {
             processingRequests.delete(requestKey);
         }
+
     } catch (error) {
         console.error(
             'Inactivity duration error:',
             error
         );
 
-        if (!interaction.replied && !interaction.deferred) {
-            await interaction.reply({
-                content:
-                    'There was an error creating your inactivity request.',
-                ephemeral: true
-            });
-        }
+        try {
+            if (interaction.deferred || interaction.replied) {
+                await interaction.editReply({
+                    content:
+                        'There was an error creating your inactivity request.',
+                    components: []
+                });
+            } else {
+                await interaction.reply({
+                    content:
+                        'There was an error creating your inactivity request.',
+                    flags:
+                        MessageFlags.Ephemeral
+                });
+            }
+        } catch {}
     }
 }
 
@@ -306,6 +325,10 @@ async function handleButton(interaction) {
         ) {
             return;
         }
+
+        // IMPORTANT:
+        // Acknowledge the button immediately as well.
+        await interaction.deferUpdate();
 
         const parts =
             interaction.customId.split(':');
@@ -326,10 +349,10 @@ async function handleButton(interaction) {
             `${interaction.guild.id}:${interaction.message.id}`;
 
         if (processingRequests.has(requestKey)) {
-            return interaction.reply({
+            return interaction.editReply({
                 content:
                     'This inactivity request is already being processed.',
-                ephemeral: true
+                components: []
             });
         }
 
@@ -342,10 +365,10 @@ async function handleButton(interaction) {
                 ).catch(() => null);
 
             if (!member) {
-                return interaction.reply({
+                return interaction.editReply({
                     content:
                         'The requested member is no longer in the server.',
-                    ephemeral: true
+                    components: []
                 });
             }
 
@@ -371,7 +394,7 @@ async function handleButton(interaction) {
                         text: 'Inactivity Requests'
                     });
 
-                await interaction.update({
+                await interaction.editReply({
                     embeds: [deniedEmbed],
                     components: []
                 });
@@ -409,10 +432,10 @@ async function handleButton(interaction) {
                 );
 
             if (!hiatusRole) {
-                return interaction.reply({
+                return interaction.editReply({
                     content:
                         `The role "${HIATUS_ROLE_NAME}" could not be found.`,
-                    ephemeral: true
+                    components: []
                 });
             }
 
@@ -424,10 +447,10 @@ async function handleButton(interaction) {
                 hiatusRole.position >=
                 botMember.roles.highest.position
             ) {
-                return interaction.reply({
+                return interaction.editReply({
                     content:
                         `I cannot assign "${HIATUS_ROLE_NAME}" because it is above my highest role.`,
-                    ephemeral: true
+                    components: []
                 });
             }
 
@@ -457,12 +480,11 @@ async function handleButton(interaction) {
                     text: 'Inactivity Requests'
                 });
 
-            await interaction.update({
+            await interaction.editReply({
                 embeds: [acceptedEmbed],
                 components: []
             });
-
-            try {
+                        try {
                 await member.send({
                     embeds: [
                         new EmbedBuilder()
@@ -497,25 +519,37 @@ async function handleButton(interaction) {
                     ]
                 });
             } catch {}
+
         } finally {
             processingRequests.delete(requestKey);
         }
+
     } catch (error) {
         console.error(
             'Inactivity button error:',
             error
         );
 
-        if (
-            !interaction.replied &&
-            !interaction.deferred
-        ) {
-            await interaction.reply({
-                content:
-                    'There was an error processing this inactivity request.',
-                ephemeral: true
-            });
-        }
+        try {
+            if (
+                interaction.deferred ||
+                interaction.replied
+            ) {
+                await interaction.editReply({
+                    content:
+                        'There was an error processing this inactivity request.',
+                    embeds: [],
+                    components: []
+                });
+            } else {
+                await interaction.reply({
+                    content:
+                        'There was an error processing this inactivity request.',
+                    flags:
+                        MessageFlags.Ephemeral
+                });
+            }
+        } catch {}
     }
 }
 
