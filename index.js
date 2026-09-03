@@ -2,7 +2,8 @@ const {
     Client,
     GatewayIntentBits,
     REST,
-    Routes
+    Routes,
+    MessageFlags
 } = require('discord.js');
 
 const profile = require('./profile.js');
@@ -12,6 +13,14 @@ const purge = require('./purge.js');
 const ban = require('./ban.js');
 const kick = require('./kick.js');
 const timeout = require('./timeout.js');
+
+// New commands
+const lock = require('./lock.js');
+const history = require('./history.js');
+const modlogs = require('./modlogs.js');
+const cases = require('./cases.js');
+const staffhistory = require('./staffhistory.js');
+const notes = require('./notes.js');
 
 const {
     COMMAND_RANKS,
@@ -27,6 +36,10 @@ const client = new Client({
         GatewayIntentBits.Guilds
     ]
 });
+
+// ==========================================
+// COMMAND DATA
+// ==========================================
 
 const commands = [
     // Profile
@@ -48,7 +61,25 @@ const commands = [
     kick.data.toJSON(),
 
     // Timeout / Untimeout
-    ...timeout.data.map(command => command.toJSON())
+    ...timeout.data.map(command => command.toJSON()),
+
+    // Lock / Unlock
+    ...lock.data.map(command => command.toJSON()),
+
+    // History
+    history.data.toJSON(),
+
+    // Modlogs
+    modlogs.data.toJSON(),
+
+    // Cases
+    cases.data.toJSON(),
+
+    // Staff History
+    staffhistory.data.toJSON(),
+
+    // Notes / Addnote / Removenote
+    ...notes.data.map(command => command.toJSON())
 ];
 
 const rest = new REST({
@@ -80,7 +111,7 @@ client.once('clientReady', async () => {
         );
 
         console.log(
-            'Commands registered.'
+            `Commands registered: ${commands.length}`
         );
 
     } catch (error) {
@@ -120,9 +151,7 @@ client.on(
             // ONLY HANDLE SLASH COMMANDS
             // ==========================================
 
-            if (
-                !interaction.isChatInputCommand()
-            ) {
+            if (!interaction.isChatInputCommand()) {
                 return;
             }
 
@@ -133,9 +162,7 @@ client.on(
             // RANK PERMISSION CHECK
             // ==========================================
 
-            if (
-                COMMAND_RANKS[commandName]
-            ) {
+            if (COMMAND_RANKS[commandName]) {
 
                 const member =
                     await interaction.guild.members.fetch(
@@ -151,7 +178,7 @@ client.on(
                     return interaction.reply({
                         content:
                             '❌ You do not have the required rank to use this command.',
-                        ephemeral: true
+                        flags: MessageFlags.Ephemeral
                     });
                 }
             }
@@ -160,13 +187,8 @@ client.on(
             // PROFILE
             // ==========================================
 
-            if (
-                commandName === 'profile'
-            ) {
-                await profile.execute(
-                    interaction
-                );
-
+            if (commandName === 'profile') {
+                await profile.execute(interaction);
                 return;
             }
 
@@ -174,13 +196,8 @@ client.on(
             // MARKS
             // ==========================================
 
-            if (
-                commandName === 'marks'
-            ) {
-                await marks.execute(
-                    interaction
-                );
-
+            if (commandName === 'marks') {
+                await marks.execute(interaction);
                 return;
             }
 
@@ -188,13 +205,8 @@ client.on(
             // PURGE
             // ==========================================
 
-            if (
-                commandName === 'purge'
-            ) {
-                await purge.execute(
-                    interaction
-                );
-
+            if (commandName === 'purge') {
+                await purge.execute(interaction);
                 return;
             }
 
@@ -207,10 +219,7 @@ client.on(
                 commandName === 'unwarn' ||
                 commandName === 'viewwarns'
             ) {
-                await warn.execute(
-                    interaction
-                );
-
+                await warn.execute(interaction);
                 return;
             }
 
@@ -222,10 +231,7 @@ client.on(
                 commandName === 'ban' ||
                 commandName === 'unban'
             ) {
-                await ban.execute(
-                    interaction
-                );
-
+                await ban.execute(interaction);
                 return;
             }
 
@@ -233,13 +239,8 @@ client.on(
             // KICK
             // ==========================================
 
-            if (
-                commandName === 'kick'
-            ) {
-                await kick.execute(
-                    interaction
-                );
-
+            if (commandName === 'kick') {
+                await kick.execute(interaction);
                 return;
             }
 
@@ -251,10 +252,68 @@ client.on(
                 commandName === 'timeout' ||
                 commandName === 'untimeout'
             ) {
-                await timeout.execute(
-                    interaction
-                );
+                await timeout.execute(interaction);
+                return;
+            }
 
+            // ==========================================
+            // LOCK / UNLOCK
+            // ==========================================
+
+            if (
+                commandName === 'lock' ||
+                commandName === 'unlock'
+            ) {
+                await lock.execute(interaction);
+                return;
+            }
+
+            // ==========================================
+            // HISTORY
+            // ==========================================
+
+            if (commandName === 'history') {
+                await history.execute(interaction);
+                return;
+            }
+
+            // ==========================================
+            // MODLOGS
+            // ==========================================
+
+            if (commandName === 'modlogs') {
+                await modlogs.execute(interaction);
+                return;
+            }
+
+            // ==========================================
+            // CASES
+            // ==========================================
+
+            if (commandName === 'cases') {
+                await cases.execute(interaction);
+                return;
+            }
+
+            // ==========================================
+            // STAFF HISTORY
+            // ==========================================
+
+            if (commandName === 'staffhistory') {
+                await staffhistory.execute(interaction);
+                return;
+            }
+
+            // ==========================================
+            // NOTES / ADDNOTE / REMOVENOTE
+            // ==========================================
+
+            if (
+                commandName === 'notes' ||
+                commandName === 'addnote' ||
+                commandName === 'removenote'
+            ) {
+                await notes.execute(interaction);
                 return;
             }
 
@@ -274,13 +333,13 @@ client.on(
                     await interaction.followUp({
                         content:
                             '❌ There was an error while executing this command.',
-                        ephemeral: true
+                        flags: MessageFlags.Ephemeral
                     });
                 } else {
                     await interaction.reply({
                         content:
                             '❌ There was an error while executing this command.',
-                        ephemeral: true
+                        flags: MessageFlags.Ephemeral
                     });
                 }
 
