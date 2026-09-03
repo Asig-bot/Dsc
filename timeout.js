@@ -6,6 +6,7 @@ const {
 } = require('discord.js');
 
 const { sendActionLog } = require('./actionlogs.js');
+const { hasCommandPermission, canModerateTarget } = require('./permissions.js');
 
 module.exports = {
     data: [
@@ -51,15 +52,20 @@ module.exports = {
     ],
 
     async execute(interaction) {
-        const command =
-            interaction.commandName;
+        const command = interaction.commandName;
 
-        const target =
-            interaction.options.getUser('user');
+        // =========================
+        // STAFF RANK PERMISSION
+        // =========================
 
-        const reason =
-            interaction.options.getString('reason');
+        if (!hasCommandPermission(interaction.member, command)) {
+            return interaction.reply({
+                content: '❌ You do not have permission to use this command.',
+                flags: MessageFlags.Ephemeral
+            });
+        }
 
+        // Discord permission check
         if (
             !interaction.member.permissions.has(
                 PermissionFlagsBits.ModerateMembers
@@ -71,6 +77,12 @@ module.exports = {
                 flags: MessageFlags.Ephemeral
             });
         }
+
+        const target =
+            interaction.options.getUser('user');
+
+        const reason =
+            interaction.options.getString('reason');
 
         const member =
             await interaction.guild.members
@@ -86,6 +98,18 @@ module.exports = {
         }
 
         // =========================
+        // STAFF PROTECTION
+        // =========================
+
+        if (!canModerateTarget(interaction.member, member)) {
+            return interaction.reply({
+                content:
+                    '❌ You cannot take moderation action against a staff member of the same or higher rank.',
+                flags: MessageFlags.Ephemeral
+            });
+        }
+
+        // =========================
         // TIMEOUT
         // =========================
 
@@ -93,9 +117,7 @@ module.exports = {
             const duration =
                 interaction.options.getInteger('duration');
 
-            if (
-                member.communicationDisabledUntilTimestamp
-            ) {
+            if (member.communicationDisabledUntilTimestamp) {
                 return interaction.reply({
                     content:
                         '❌ That user is already timed out.',
@@ -106,7 +128,7 @@ module.exports = {
             if (!member.moderatable) {
                 return interaction.reply({
                     content:
-                        '❌ I cannot timeout this user.',
+                        '❌ I cannot timeout this user. Their highest role may be equal to or higher than mine.',
                     flags: MessageFlags.Ephemeral
                 });
             }
@@ -221,9 +243,7 @@ module.exports = {
         // =========================
 
         if (command === 'untimeout') {
-            if (
-                !member.communicationDisabledUntilTimestamp
-            ) {
+            if (!member.communicationDisabledUntilTimestamp) {
                 return interaction.reply({
                     content:
                         '❌ That user is not currently timed out.',

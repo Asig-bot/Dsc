@@ -6,6 +6,10 @@ const {
 } = require('discord.js');
 
 const { sendActionLog } = require('./actionlogs.js');
+const {
+    canModerateTarget,
+    getRankName
+} = require('./permissions.js');
 
 const INVITE = 'https://discord.gg/WTspmuuAHY';
 
@@ -81,15 +85,28 @@ module.exports = {
                 });
             }
 
-            if (!member.bannable) {
+            // STAFF RANK PROTECTION
+            if (
+                !canModerateTarget(
+                    interaction.member,
+                    member
+                )
+            ) {
                 return interaction.reply({
                     content:
-                        '❌ I cannot ban this user. Their highest role may be equal to or higher than mine.',
+                        `❌ You cannot ban **${target.username}** because they have the rank **${getRankName(member)}**. You can only moderate members below your rank.`,
                     flags: MessageFlags.Ephemeral
                 });
             }
 
-            // DM before ban
+            if (!member.bannable) {
+                return interaction.reply({
+                    content:
+                        '❌ I cannot ban this user. Their Discord role is equal to or higher than mine.',
+                    flags: MessageFlags.Ephemeral
+                });
+            }
+
             try {
                 const dmEmbed = new EmbedBuilder()
                     .setColor(0x8B0000)
