@@ -14,7 +14,6 @@ const ban = require('./ban.js');
 const kick = require('./kick.js');
 const timeout = require('./timeout.js');
 
-// New commands
 const lock = require('./lock.js');
 const history = require('./history.js');
 const modlogs = require('./modlogs.js');
@@ -37,58 +36,37 @@ const client = new Client({
     ]
 });
 
-// ==========================================
-// COMMAND DATA
-// ==========================================
-
 const commands = [
-    // Profile
     profile.data.toJSON(),
 
-    // Marks
     marks.data.toJSON(),
 
-    // Purge
     purge.data.toJSON(),
 
-    // Warnings
     ...warn.data.map(command => command.toJSON()),
 
-    // Ban / Unban
     ...ban.data.map(command => command.toJSON()),
 
-    // Kick
     kick.data.toJSON(),
 
-    // Timeout / Untimeout
     ...timeout.data.map(command => command.toJSON()),
 
-    // Lock / Unlock
     ...lock.data.map(command => command.toJSON()),
 
-    // History
     history.data.toJSON(),
 
-    // Modlogs
     modlogs.data.toJSON(),
 
-    // Cases
     cases.data.toJSON(),
 
-    // Staff History
     staffhistory.data.toJSON(),
 
-    // Notes / Addnote / Removenote
-    ...notes.data.map(command => command.toJSON())
+    notes.data.toJSON()
 ];
 
 const rest = new REST({
     version: '10'
 }).setToken(TOKEN);
-
-// ==========================================
-// BOT READY
-// ==========================================
 
 client.once('clientReady', async () => {
     console.log(
@@ -122,19 +100,11 @@ client.once('clientReady', async () => {
     }
 });
 
-// ==========================================
-// INTERACTIONS
-// ==========================================
-
 client.on(
     'interactionCreate',
     async interaction => {
 
         try {
-
-            // ==========================================
-            // AUTOCOMPLETE
-            // ==========================================
 
             if (interaction.isAutocomplete()) {
 
@@ -147,20 +117,12 @@ client.on(
                 return;
             }
 
-            // ==========================================
-            // ONLY HANDLE SLASH COMMANDS
-            // ==========================================
-
             if (!interaction.isChatInputCommand()) {
                 return;
             }
 
             const commandName =
                 interaction.commandName;
-
-            // ==========================================
-            // RANK PERMISSION CHECK
-            // ==========================================
 
             if (COMMAND_RANKS[commandName]) {
 
@@ -183,36 +145,20 @@ client.on(
                 }
             }
 
-            // ==========================================
-            // PROFILE
-            // ==========================================
-
             if (commandName === 'profile') {
                 await profile.execute(interaction);
                 return;
             }
-
-            // ==========================================
-            // MARKS
-            // ==========================================
 
             if (commandName === 'marks') {
                 await marks.execute(interaction);
                 return;
             }
 
-            // ==========================================
-            // PURGE
-            // ==========================================
-
             if (commandName === 'purge') {
                 await purge.execute(interaction);
                 return;
             }
-
-            // ==========================================
-            // WARN / UNWARN / VIEWWARNS
-            // ==========================================
 
             if (
                 commandName === 'warn' ||
@@ -223,10 +169,6 @@ client.on(
                 return;
             }
 
-            // ==========================================
-            // BAN / UNBAN
-            // ==========================================
-
             if (
                 commandName === 'ban' ||
                 commandName === 'unban'
@@ -235,18 +177,10 @@ client.on(
                 return;
             }
 
-            // ==========================================
-            // KICK
-            // ==========================================
-
             if (commandName === 'kick') {
                 await kick.execute(interaction);
                 return;
             }
-
-            // ==========================================
-            // TIMEOUT / UNTIMEOUT
-            // ==========================================
 
             if (
                 commandName === 'timeout' ||
@@ -256,10 +190,6 @@ client.on(
                 return;
             }
 
-            // ==========================================
-            // LOCK / UNLOCK
-            // ==========================================
-
             if (
                 commandName === 'lock' ||
                 commandName === 'unlock'
@@ -268,45 +198,25 @@ client.on(
                 return;
             }
 
-            // ==========================================
-            // HISTORY
-            // ==========================================
-
             if (commandName === 'history') {
                 await history.execute(interaction);
                 return;
             }
-
-            // ==========================================
-            // MODLOGS
-            // ==========================================
 
             if (commandName === 'modlogs') {
                 await modlogs.execute(interaction);
                 return;
             }
 
-            // ==========================================
-            // CASES
-            // ==========================================
-
             if (commandName === 'cases') {
                 await cases.execute(interaction);
                 return;
             }
 
-            // ==========================================
-            // STAFF HISTORY
-            // ==========================================
-
             if (commandName === 'staffhistory') {
                 await staffhistory.execute(interaction);
                 return;
             }
-
-            // ==========================================
-            // NOTES / ADDNOTE / REMOVENOTE
-            // ==========================================
 
             if (
                 commandName === 'notes' ||
@@ -347,10 +257,6 @@ client.on(
         }
     }
 );
-
-// ==========================================
-// LOGIN
-// ==========================================
 
 client.login(TOKEN)
     .catch(error => {
