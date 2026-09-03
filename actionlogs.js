@@ -1,5 +1,9 @@
 const { EmbedBuilder } = require('discord.js');
 
+const {
+    createCase
+} = require('./cases.js');
+
 const LOG_CHANNEL_ID = '1544665586427240520';
 
 async function sendActionLog({
@@ -12,36 +16,37 @@ async function sendActionLog({
     channel = null,
     extra = null
 }) {
+    let caseData = null;
+
+    try {
+        caseData = createCase({
+            action,
+            target,
+            moderator,
+            reason,
+            amount,
+            channel,
+            extra
+        });
+    } catch (error) {
+        console.error(
+            'Case creation error:',
+            error
+        );
+    }
+
     try {
         const logChannel =
-            await client.channels.fetch(LOG_CHANNEL_ID);
+            await client.channels.fetch(
+                LOG_CHANNEL_ID
+            );
 
         if (!logChannel) {
             console.error(
                 'Action log channel not found.'
             );
-            return;
+            return caseData;
         }
-
-        const targetId =
-            target?.id ||
-            target?.user?.id ||
-            'Unknown';
-
-        const targetUsername =
-            target?.username ||
-            target?.user?.username ||
-            'Unknown';
-
-        const moderatorId =
-            moderator?.id ||
-            moderator?.user?.id ||
-            'Unknown';
-
-        const moderatorUsername =
-            moderator?.username ||
-            moderator?.user?.username ||
-            'Unknown';
 
         const embed = new EmbedBuilder()
             .setColor(0x355E3B)
@@ -51,31 +56,39 @@ async function sendActionLog({
             )
             .addFields(
                 {
-                    name: 'User',
+                    name: 'Case ID',
                     value:
-                        targetId !== 'Unknown'
-                            ? `<@${targetId}>\n\`${targetUsername}\``
+                        caseData
+                            ? `\`${caseData.id}\``
                             : '`Unknown`',
+                    inline: false
+                },
+                {
+                    name: 'User',
+                    value: target
+                        ? `<@${target.id}>\n\`${target.username}\``
+                        : '`Unknown`',
                     inline: false
                 },
                 {
                     name: 'User ID',
-                    value:
-                        `\`${targetId}\``,
+                    value: target
+                        ? `\`${target.id}\``
+                        : '`Unknown`',
                     inline: false
                 },
                 {
                     name: 'Moderator',
-                    value:
-                        moderatorId !== 'Unknown'
-                            ? `<@${moderatorId}>\n\`${moderatorUsername}\``
-                            : '`Unknown`',
+                    value: moderator
+                        ? `<@${moderator.id}>\n\`${moderator.username}\``
+                        : '`Unknown`',
                     inline: false
                 },
                 {
                     name: 'Moderator ID',
-                    value:
-                        `\`${moderatorId}\``,
+                    value: moderator
+                        ? `\`${moderator.id}\``
+                        : '`Unknown`',
                     inline: false
                 },
                 {
@@ -121,11 +134,14 @@ async function sendActionLog({
             embeds: [embed]
         });
 
+        return caseData;
     } catch (error) {
         console.error(
             'Action log error:',
             error
         );
+
+        return caseData;
     }
 }
 
