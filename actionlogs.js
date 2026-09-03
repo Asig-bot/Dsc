@@ -1,16 +1,20 @@
-const { EmbedBuilder } = require('discord.js');
+const {
+    EmbedBuilder
+} = require('discord.js');
+
 const fs = require('fs');
 const path = require('path');
 
 const LOG_CHANNEL_ID = '1544665586427240520';
 
 const DATA_DIR =
-    process.env.DATA_DIR || path.join(__dirname, 'data');
+    process.env.DATA_DIR ||
+    path.join(__dirname, 'data');
 
 const HISTORY_FILE =
     path.join(DATA_DIR, 'moderation-history.json');
 
-function ensureDataDirectory() {
+function ensureData() {
     if (!fs.existsSync(DATA_DIR)) {
         fs.mkdirSync(DATA_DIR, {
             recursive: true
@@ -27,7 +31,7 @@ function ensureDataDirectory() {
 }
 
 function loadHistory() {
-    ensureDataDirectory();
+    ensureData();
 
     try {
         const data =
@@ -46,9 +50,10 @@ function loadHistory() {
         return Array.isArray(parsed)
             ? parsed
             : [];
+
     } catch (error) {
         console.error(
-            'Error loading moderation history:',
+            'History load error:',
             error
         );
 
@@ -57,7 +62,7 @@ function loadHistory() {
 }
 
 function saveHistory(history) {
-    ensureDataDirectory();
+    ensureData();
 
     const tempFile =
         `${HISTORY_FILE}.tmp`;
@@ -78,26 +83,11 @@ function saveHistory(history) {
     );
 }
 
-function createCaseId(history) {
-    let number =
-        history.length + 1;
-
-    let caseId =
-        `CASE-${String(number).padStart(4, '0')}`;
-
-    while (
-        history.some(
-            entry =>
-                entry.caseId === caseId
-        )
-    ) {
-        number++;
-
-        caseId =
-            `CASE-${String(number).padStart(4, '0')}`;
-    }
-
-    return caseId;
+function createCaseId() {
+    return `CASE-${Date.now()}-${Math.random()
+        .toString(36)
+        .slice(2, 7)
+        .toUpperCase()}`;
 }
 
 async function sendActionLog({
@@ -108,81 +98,10 @@ async function sendActionLog({
     reason = 'No reason provided',
     amount = null,
     channel = null,
-    extra = null
+    extra = null,
+    saveCase = true
 }) {
     try {
-
-        // ==========================================
-        // SAVE MODERATION HISTORY
-        // ==========================================
-
-        const history =
-            loadHistory();
-
-        const caseId =
-            createCaseId(history);
-
-        const historyEntry = {
-            caseId,
-
-            action:
-                String(action || 'Unknown'),
-
-            targetId:
-                target
-                    ? target.id
-                    : null,
-
-            targetUsername:
-                target
-                    ? target.username
-                    : null,
-
-            moderatorId:
-                moderator
-                    ? moderator.id
-                    : null,
-
-            moderatorUsername:
-                moderator
-                    ? moderator.username
-                    : null,
-
-            reason:
-                String(
-                    reason ||
-                    'No reason provided'
-                ),
-
-            amount:
-                amount !== null
-                    ? amount
-                    : null,
-
-            channelId:
-                channel
-                    ? channel.id
-                    : null,
-
-            extra:
-                extra
-                    ? String(extra)
-                    : null,
-
-            timestamp:
-                Date.now()
-        };
-
-        history.push(
-            historyEntry
-        );
-
-        saveHistory(history);
-
-        // ==========================================
-        // DISCORD LOG CHANNEL
-        // ==========================================
-
         const logChannel =
             await client.channels.fetch(
                 LOG_CHANNEL_ID
@@ -193,7 +112,48 @@ async function sendActionLog({
                 'Action log channel not found.'
             );
 
-            return caseId;
+            return;
+        }
+
+        let caseId = null;
+
+        if (saveCase) {
+            caseId = createCaseId();
+
+            const history =
+                loadHistory();
+
+            history.push({
+                caseId,
+                action,
+                targetId:
+                    target?.id || null,
+                targetUsername:
+                    target?.username ||
+                    target?.user?.username ||
+                    null,
+                moderatorId:
+                    moderator?.id || null,
+                moderatorUsername:
+                    moderator?.username ||
+                    moderator?.user?.username ||
+                    null,
+                reason:
+                    String(
+                        reason ||
+                        'No reason provided'
+                    ),
+                channelId:
+                    channel?.id || null,
+                amount:
+                    amount !== null
+                        ? amount
+                        : null,
+                timestamp:
+                    Date.now()
+            });
+
+            saveHistory(history);
         }
 
         const embed =
@@ -203,22 +163,24 @@ async function sendActionLog({
                     'Moderation Action'
                 )
                 .setDescription(
-                    `**${String(action).toUpperCase()}**`
+                    `**${String(
+                        action
+                    ).toUpperCase()}**`
                 )
                 .addFields(
-                    {
-                        name: 'Case',
-                        value:
-                            `\`${caseId}\``,
-                        inline: false
-                    },
                     {
                         name: 'User',
                         value:
                             target
-                                ? `<@${target.id}>\n` +
-                                  `\`${target.username}\`\n` +
-                                  `ID: \`${target.id}\``
+                                ? `<@${target.id}>\n\`${target.username || target.user?.username || 'Unknown'}\``
+                                : '`Unknown`',
+                        inline: false
+                    },
+                    {
+                        name: 'User ID',
+                        value:
+                            target
+                                ? `\`${target.id}\``
                                 : '`Unknown`',
                         inline: false
                     },
@@ -226,22 +188,37 @@ async function sendActionLog({
                         name: 'Moderator',
                         value:
                             moderator
-                                ? `<@${moderator.id}>\n` +
-                                  `\`${moderator.username}\`\n` +
-                                  `ID: \`${moderator.id}\``
+                                ? `<@${moderator.id}>\n\`${moderator.username || moderator.user?.username || 'Unknown'}\``
+                                : '`Unknown`',
+                        inline: false
+                    },
+                    {
+                        name: 'Moderator ID',
+                        value:
+                            moderator
+                                ? `\`${moderator.id}\``
                                 : '`Unknown`',
                         inline: false
                     },
                     {
                         name: 'Reason',
                         value:
-                            `> ${String(reason).slice(
-                                0,
-                                1000
-                            )}`,
+                            `> ${String(
+                                reason ||
+                                'No reason provided'
+                            ).slice(0, 1000)}`,
                         inline: false
                     }
                 );
+
+        if (caseId) {
+            embed.addFields({
+                name: 'Case',
+                value:
+                    `\`${caseId}\``,
+                inline: false
+            });
+        }
 
         if (amount !== null) {
             embed.addFields({
@@ -256,7 +233,7 @@ async function sendActionLog({
             embed.addFields({
                 name: 'Channel',
                 value:
-                    `<#${channel.id}>`,
+                    `<#${channel.id}>\n\`${channel.id}\``,
                 inline: false
             });
         }
@@ -287,16 +264,148 @@ async function sendActionLog({
         return caseId;
 
     } catch (error) {
-
         console.error(
             'Action log error:',
             error
         );
+    }
+}
 
-        return null;
+async function sendServerAuditLog({
+    client,
+    action,
+    userId = null,
+    username = null,
+    executorId = null,
+    executorUsername = null,
+    channel = null,
+    targetId = null,
+    targetName = null,
+    reason = 'No reason provided',
+    details = null
+}) {
+    try {
+        const logChannel =
+            await client.channels.fetch(
+                LOG_CHANNEL_ID
+            );
+
+        if (!logChannel) {
+            console.error(
+                'Action log channel not found.'
+            );
+
+            return;
+        }
+
+        const embed =
+            new EmbedBuilder()
+                .setColor(0x355E3B)
+                .setTitle(
+                    'Server Audit'
+                )
+                .setDescription(
+                    `**${String(
+                        action
+                    ).toUpperCase()}**`
+                );
+
+        if (userId || username) {
+            embed.addFields({
+                name: 'User',
+                value:
+                    `<@${userId || '0'}>\n` +
+                    `\`${username || 'Unknown'}\``,
+                inline: false
+            });
+
+            embed.addFields({
+                name: 'User ID',
+                value:
+                    `\`${userId || 'Unknown'}\``,
+                inline: false
+            });
+        }
+
+        if (targetId || targetName) {
+            embed.addFields({
+                name: 'Target',
+                value:
+                    `${targetName || 'Unknown'}\n` +
+                    `\`${targetId || 'Unknown'}\``,
+                inline: false
+            });
+        }
+
+        if (executorId || executorUsername) {
+            embed.addFields({
+                name: 'Executor',
+                value:
+                    `<@${executorId || '0'}>\n` +
+                    `\`${executorUsername || 'Unknown'}\``,
+                inline: false
+            });
+
+            embed.addFields({
+                name: 'Executor ID',
+                value:
+                    `\`${executorId || 'Unknown'}\``,
+                inline: false
+            });
+        }
+
+        if (channel) {
+            embed.addFields({
+                name: 'Channel',
+                value:
+                    `<#${channel.id}>\n` +
+                    `\`${channel.id}\``,
+                inline: false
+            });
+        }
+
+        embed.addFields({
+            name: 'Reason',
+            value:
+                `> ${String(
+                    reason ||
+                    'No reason provided'
+                ).slice(0, 1000)}`,
+            inline: false
+        });
+
+        if (details) {
+            embed.addFields({
+                name: 'Details',
+                value:
+                    String(details).slice(
+                        0,
+                        1000
+                    ),
+                inline: false
+            });
+        }
+
+        embed
+            .setFooter({
+                text:
+                    'Server Audit Logs'
+            })
+            .setTimestamp();
+
+        await logChannel.send({
+            embeds: [embed]
+        });
+
+    } catch (error) {
+        console.error(
+            'Server audit log error:',
+            error
+        );
     }
 }
 
 module.exports = {
-    sendActionLog
+    sendActionLog,
+    sendServerAuditLog
 };
