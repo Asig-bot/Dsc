@@ -27,7 +27,6 @@ const {
 } = require('./permissions.js');
 
 const TOKEN = process.env.TOKEN;
-
 const CLIENT_ID = '1544390003323314206';
 const GUILD_ID = '1534633414227919090';
 
@@ -43,48 +42,66 @@ const client = new Client({
 });
 
 // ==========================================
+// COMMAND DATA HELPER
+// ==========================================
+
+function commandJSON(data) {
+    if (Array.isArray(data)) {
+        return data.map(command => command.toJSON());
+    }
+
+    if (data && typeof data.toJSON === 'function') {
+        return data.toJSON();
+    }
+
+    throw new TypeError(
+        'Invalid command data: expected SlashCommandBuilder or array of SlashCommandBuilders.'
+    );
+}
+
+// ==========================================
 // COMMAND DATA
 // ==========================================
 
 const commands = [
     // Profile
-    profile.data.toJSON(),
+    commandJSON(profile.data),
 
     // Marks
-    marks.data.toJSON(),
+    commandJSON(marks.data),
 
     // Purge
-    purge.data.toJSON(),
+    commandJSON(purge.data),
 
     // Warnings
-    ...warn.data.map(command => command.toJSON()),
+    ...commandJSON(warn.data),
 
     // Ban / Unban
-    ...ban.data.map(command => command.toJSON()),
+    ...commandJSON(ban.data),
 
     // Kick
-    kick.data.toJSON(),
+    commandJSON(kick.data),
 
     // Timeout / Untimeout
-    ...timeout.data.map(command => command.toJSON()),
+    ...commandJSON(timeout.data),
 
     // Lock / Unlock
-    ...lock.data.map(command => command.toJSON()),
+    ...commandJSON(lock.data),
 
     // History
-    history.data.toJSON(),
+    commandJSON(history.data),
 
     // Modlogs
-    modlogs.data.toJSON(),
+    commandJSON(modlogs.data),
 
     // Cases
-    cases.data.toJSON(),
+    commandJSON(cases.data),
 
     // Staff History
-    staffhistory.data.toJSON(),
+    commandJSON(staffhistory.data),
 
-    // Notes
-    notes.data.toJSON()
+    // Notes / Addnote / Removenote
+    ...commandJSON(notes.data)
 ];
 
 // ==========================================
@@ -175,7 +192,7 @@ client.on(
                 interaction.commandName;
 
             // ==========================================
-            // RANK PERMISSION CHECK
+            // PERMISSION CHECK
             // ==========================================
 
             if (COMMAND_RANKS[commandName]) {
@@ -235,7 +252,7 @@ client.on(
             }
 
             // ==========================================
-            // WARN / UNWARN / VIEWWARNS
+            // WARNINGS
             // ==========================================
 
             if (
@@ -248,7 +265,7 @@ client.on(
             }
 
             // ==========================================
-            // BAN / UNBAN
+            // BAN
             // ==========================================
 
             if (
@@ -269,7 +286,7 @@ client.on(
             }
 
             // ==========================================
-            // TIMEOUT / UNTIMEOUT
+            // TIMEOUT
             // ==========================================
 
             if (
@@ -281,7 +298,7 @@ client.on(
             }
 
             // ==========================================
-            // LOCK / UNLOCK
+            // LOCK
             // ==========================================
 
             if (
@@ -329,7 +346,7 @@ client.on(
             }
 
             // ==========================================
-            // NOTES
+            // NOTES / ADDNOTE / REMOVENOTE
             // ==========================================
 
             if (
@@ -340,14 +357,6 @@ client.on(
                 await notes.execute(interaction);
                 return;
             }
-
-            // ==========================================
-            // UNKNOWN COMMAND
-            // ==========================================
-
-            console.warn(
-                `Unknown command received: ${commandName}`
-            );
 
         } catch (error) {
 
@@ -367,7 +376,6 @@ client.on(
                             '❌ There was an error while executing this command.',
                         flags: MessageFlags.Ephemeral
                     });
-
                 } else {
                     await interaction.reply({
                         content:
@@ -376,12 +384,7 @@ client.on(
                     });
                 }
 
-            } catch (replyError) {
-                console.error(
-                    'Error sending error response:',
-                    replyError
-                );
-            }
+            } catch {}
         }
     }
 );
@@ -392,7 +395,9 @@ client.on(
 
 client.login(TOKEN)
     .then(() => {
-        console.log('Login successful.');
+        console.log(
+            'Login successful.'
+        );
     })
     .catch(error => {
         console.error(
