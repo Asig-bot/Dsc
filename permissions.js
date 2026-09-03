@@ -1,6 +1,6 @@
 const RANKS = [
-    'Moderator',
-    'Administrator',
+    'Moderators',
+    'Administrators',
     'Community Manager',
     'Head of Management',
     'Co-Founder',
@@ -8,30 +8,30 @@ const RANKS = [
 ];
 
 const COMMAND_RANKS = {
-    // Moderator+
-    profile: 'Moderator',
-    warn: 'Moderator',
-    unwarn: 'Moderator',
-    viewwarns: 'Moderator',
-    timeout: 'Moderator',
-    untimeout: 'Moderator',
-    purge: 'Moderator',
-    lock: 'Moderator',
-    unlock: 'Moderator',
+    // Moderators+
+    profile: 'Moderators',
+    warn: 'Moderators',
+    unwarn: 'Moderators',
+    viewwarns: 'Moderators',
+    timeout: 'Moderators',
+    untimeout: 'Moderators',
+    purge: 'Moderators',
+    lock: 'Moderators',
+    unlock: 'Moderators',
 
-    // Administrator+
-    marks: 'Administrator',
-    ban: 'Administrator',
-    unban: 'Administrator',
-    kick: 'Administrator',
+    // Administrators+
+    marks: 'Administrators',
+    ban: 'Administrators',
+    unban: 'Administrators',
+    kick: 'Administrators',
 
-    history: 'Administrator',
-    modlogs: 'Administrator',
-    cases: 'Administrator',
-    staffhistory: 'Administrator',
-    notes: 'Administrator',
-    addnote: 'Administrator',
-    removenote: 'Administrator'
+    history: 'Administrators',
+    modlogs: 'Administrators',
+    cases: 'Administrators',
+    staffhistory: 'Administrators',
+    notes: 'Administrators',
+    addnote: 'Administrators',
+    removenote: 'Administrators'
 };
 
 function getMemberRank(member) {
@@ -83,13 +83,12 @@ function canModerateTarget(moderator, target) {
         return true;
     }
 
-    // Moderator is not a recognized staff member.
+    // Moderator is not recognized staff.
     if (moderatorRank === -1) {
         return false;
     }
 
     // Staff can only act on staff below their own rank.
-    // Same rank and higher are protected.
     return moderatorRank > targetRank;
 }
 
