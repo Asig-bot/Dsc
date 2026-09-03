@@ -17,9 +17,31 @@ async function sendActionLog({
             await client.channels.fetch(LOG_CHANNEL_ID);
 
         if (!logChannel) {
-            console.error('Action log channel not found.');
+            console.error(
+                'Action log channel not found.'
+            );
             return;
         }
+
+        const targetId =
+            target?.id ||
+            target?.user?.id ||
+            'Unknown';
+
+        const targetUsername =
+            target?.username ||
+            target?.user?.username ||
+            'Unknown';
+
+        const moderatorId =
+            moderator?.id ||
+            moderator?.user?.id ||
+            'Unknown';
+
+        const moderatorUsername =
+            moderator?.username ||
+            moderator?.user?.username ||
+            'Unknown';
 
         const embed = new EmbedBuilder()
             .setColor(0x355E3B)
@@ -30,16 +52,30 @@ async function sendActionLog({
             .addFields(
                 {
                     name: 'User',
-                    value: target
-                        ? `<@${target.id}>\n\`${target.username}\``
-                        : '`Unknown`',
+                    value:
+                        targetId !== 'Unknown'
+                            ? `<@${targetId}>\n\`${targetUsername}\``
+                            : '`Unknown`',
+                    inline: false
+                },
+                {
+                    name: 'User ID',
+                    value:
+                        `\`${targetId}\``,
                     inline: false
                 },
                 {
                     name: 'Moderator',
-                    value: moderator
-                        ? `<@${moderator.id}>\n\`${moderator.username}\``
-                        : '`Unknown`',
+                    value:
+                        moderatorId !== 'Unknown'
+                            ? `<@${moderatorId}>\n\`${moderatorUsername}\``
+                            : '`Unknown`',
+                    inline: false
+                },
+                {
+                    name: 'Moderator ID',
+                    value:
+                        `\`${moderatorId}\``,
                     inline: false
                 },
                 {
@@ -69,15 +105,8 @@ async function sendActionLog({
         if (extra) {
             embed.addFields({
                 name: 'Details',
-                value: String(extra).slice(0, 1000),
-                inline: false
-            });
-        }
-
-        if (target) {
-            embed.addFields({
-                name: 'User ID',
-                value: `\`${target.id}\``,
+                value:
+                    String(extra).slice(0, 1000),
                 inline: false
             });
         }
@@ -93,7 +122,10 @@ async function sendActionLog({
         });
 
     } catch (error) {
-        console.error('Action log error:', error);
+        console.error(
+            'Action log error:',
+            error
+        );
     }
 }
 
