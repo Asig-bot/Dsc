@@ -6,11 +6,7 @@ const {
     MessageFlags,
     AuditLogEvent,
     EmbedBuilder,
-    PermissionsBitField,
-    SlashCommandBuilder,
-    ActionRowBuilder,
-    ButtonBuilder,
-    ButtonStyle
+    PermissionsBitField
 } = require('discord.js');
 
 const profile = require('./profile.js');
@@ -26,6 +22,7 @@ const modlogs = require('./modlogs.js');
 const cases = require('./cases.js');
 const staffhistory = require('./staffhistory.js');
 const notes = require('./notes.js');
+const inactivity = require('./inactivity.js');
 
 const {
     sendServerAuditLog
@@ -39,10 +36,6 @@ const {
 const TOKEN = process.env.TOKEN;
 const CLIENT_ID = '1544390003323314206';
 const GUILD_ID = '1534633414227919090';
-
-const INACTIVITY_CHANNEL_ID = '1545029046373453885';
-const HIATUS_ROLE_NAME = '[-] Hiatus Notice';
-const MAX_INACTIVITY_DAYS = 20;
 
 if (!TOKEN) {
     console.error('TOKEN environment variable is missing.');
@@ -58,16 +51,15 @@ const client = new Client({
     ]
 });
 
-// ==========================================
-// COMMAND DATA HELPER
-// ==========================================
-
 function commandJSON(data) {
     if (Array.isArray(data)) {
         return data.map(command => command.toJSON());
     }
 
-    if (data && typeof data.toJSON === 'function') {
+    if (
+        data &&
+        typeof data.toJSON === 'function'
+    ) {
         return data.toJSON();
     }
 
@@ -76,33 +68,6 @@ function commandJSON(data) {
     );
 }
 
-// ==========================================
-// INACTIVITY COMMAND
-// ==========================================
-
-const inactivityCommand = new SlashCommandBuilder()
-    .setName('inactivity')
-    .setDescription('Request an inactivity notice.')
-    .addIntegerOption(option =>
-        option
-            .setName('days')
-            .setDescription('Number of inactivity days. Maximum 20.')
-            .setRequired(true)
-            .setMinValue(1)
-            .setMaxValue(20)
-    )
-    .addStringOption(option =>
-        option
-            .setName('reason')
-            .setDescription('Reason for the inactivity request.')
-            .setRequired(true)
-            .setMaxLength(1000)
-    );
-
-// ==========================================
-// COMMAND DATA
-// ==========================================
-
 const commands = [
     commandJSON(profile.data),
     commandJSON(marks.data),
@@ -110,7 +75,9 @@ const commands = [
 
     ...commandJSON(warn.data),
     ...commandJSON(ban.data),
+
     commandJSON(kick.data),
+
     ...commandJSON(timeout.data),
     ...commandJSON(lock.data),
 
@@ -121,20 +88,12 @@ const commands = [
 
     ...commandJSON(notes.data),
 
-    inactivityCommand.toJSON()
+    commandJSON(inactivity.data)
 ];
-
-// ==========================================
-// REST
-// ==========================================
 
 const rest = new REST({
     version: '10'
 }).setToken(TOKEN);
-
-// ==========================================
-// AUDIT HELPERS
-// ==========================================
 
 async function getRecentAuditEntry(
     guild,
@@ -143,22 +102,35 @@ async function getRecentAuditEntry(
     maxAge = 10000
 ) {
     try {
-        const logs = await guild.fetchAuditLogs({
-            type,
-            limit: 10
-        });
+        const logs =
+            await guild.fetchAuditLogs({
+                type,
+                limit: 10
+            });
 
-        const entry = logs.entries.find(entry => {
-            if (targetId && entry.target?.id !== targetId) {
-                return false;
-            }
+        const entry =
+            logs.entries.find(entry => {
+                if (
+                    targetId &&
+                    entry.target?.id !== targetId
+                ) {
+                    return false;
+                }
 
-            return Date.now() - entry.createdTimestamp <= maxAge;
-        });
+                return (
+                    Date.now() -
+                    entry.createdTimestamp <=
+                    maxAge
+                );
+            });
 
         return entry || null;
     } catch (error) {
-        console.error('Audit log fetch error:', error);
+        console.error(
+            'Audit log fetch error:',
+            error
+        );
+
         return null;
     }
 }
@@ -187,457 +159,109 @@ async function sendAudit(options) {
             ...options
         });
     } catch (error) {
-        console.error('Server audit send error:', error);
+        console.error(
+            'Server audit send error:',
+            error
+        );
     }
 }
 
-// ==========================================
-// INACTIVITY REQUEST
-// ==========================================
-
-async function createInactivityRequest(interaction) {
-    const days = interaction.options.getInteger('days');
-    const reason = interaction.options.getString('reason');
-
-    if (!interaction.guild) {
-        return interaction.reply({
-            content: 'This command can only be used in a server.',
-            flags: MessageFlags.Ephemeral
-        });
-    }
-
-    if (days < 1 || days > MAX_INACTIVITY_DAYS) {
-        return interaction.reply({
-            content:
-                `The inactivity period must be between 1 and ${MAX_INACTIVITY_DAYS} days.`,
-            flags: MessageFlags.Ephemeral
-        });
-    }
-
-    const requestChannel =
-        await interaction.guild.channels.fetch(
-            INACTIVITY_CHANNEL_ID
-        ).catch(() => null);
-
-    if (!requestChannel || !requestChannel.isTextBased()) {
-        return interaction.reply({
-            content:
-                'The inactivity request channel could not be found.',
-            flags: MessageFlags.Ephemeral
-        });
-    }
-
-    const startDate = new Date();
-
-    const endDate = new Date(
-        startDate.getTime() +
-        days * 24 * 60 * 60 * 1000
-    );
-
-    const startTimestamp =
-        Math.floor(startDate.getTime() / 1000);
-
-    const endTimestamp =
-        Math.floor(endDate.getTime() / 1000);
-
-    const embed = new EmbedBuilder()
-        .setColor(0x355E3B)
-        .setTitle('Inactivity Request')
-        .setDescription(
-            `<@${interaction.user.id}> has requested an inactivity notice.`
-        )
-        .addFields(
-            {
-                name: 'User',
-                value:
-                    `<@${interaction.user.id}>\n` +
-                    `\`${interaction.user.username}\``,
-                inline: false
-            },
-            {
-                name: 'User ID',
-                value: `\`${interaction.user.id}\``,
-                inline: false
-            },
-            {
-                name: 'Reason',
-                value:
-                    `> ${reason.slice(0, 1000)}`,
-                inline: false
-            },
-            {
-                name: 'From',
-                value:
-                    `<t:${startTimestamp}:F>`,
-                inline: true
-            },
-            {
-                name: 'Until',
-                value:
-                    `<t:${endTimestamp}:F>`,
-                inline: true
-            },
-            {
-                name: 'Duration',
-                value:
-                    `${days} day${days === 1 ? '' : 's'}`,
-                inline: true
-            }
-        )
-        .setFooter({
-            text: 'Inactivity Requests'
-        })
-        .setTimestamp();
-
-    const row = new ActionRowBuilder()
-        .addComponents(
-            new ButtonBuilder()
-                .setCustomId(
-                    `inactivity_accept:${interaction.user.id}:${startTimestamp}:${endTimestamp}`
-                )
-                .setLabel('Accept')
-                .setStyle(ButtonStyle.Success),
-
-            new ButtonBuilder()
-                .setCustomId(
-                    `inactivity_deny:${interaction.user.id}`
-                )
-                .setLabel('Deny')
-                .setStyle(ButtonStyle.Danger)
+client.once(
+    'clientReady',
+    async () => {
+        console.log(
+            `Bot is online as ${client.user.tag}`
         );
 
-    await requestChannel.send({
-        embeds: [embed],
-        components: [row]
-    });
-
-    await interaction.reply({
-        content:
-            'Your inactivity request has been submitted.',
-        flags: MessageFlags.Ephemeral
-    });
-}
-
-// ==========================================
-// INACTIVITY BUTTONS
-// ==========================================
-
-async function handleInactivityButton(interaction) {
-    const parts = interaction.customId.split(':');
-
-    const action = parts[0];
-    const targetId = parts[1];
-    const startTimestamp = parts[2] || null;
-    const endTimestamp = parts[3] || null;
-
-    if (
-        action !== 'inactivity_accept' &&
-        action !== 'inactivity_deny'
-    ) {
-        return;
-    }
-
-    if (!interaction.guild) {
-        return interaction.reply({
-            content:
-                'This action can only be used in a server.',
-            flags: MessageFlags.Ephemeral
-        });
-    }
-
-    const moderator =
-        await interaction.guild.members.fetch(
-            interaction.user.id
-        ).catch(() => null);
-
-    if (!moderator) {
-        return interaction.reply({
-            content:
-                'Unable to verify your staff rank.',
-            flags: MessageFlags.Ephemeral
-        });
-    }
-
-    if (
-        !hasCommandPermission(
-            moderator,
-            'inactivity'
-        )
-    ) {
-        return interaction.reply({
-            content:
-                'You do not have permission to process inactivity requests.',
-            flags: MessageFlags.Ephemeral
-        });
-    }
-
-    const requestUser =
-        await interaction.guild.members.fetch(
-            targetId
-        ).catch(() => null);
-
-    if (!requestUser) {
-        return interaction.reply({
-            content:
-                'The requested member is no longer in the server.',
-            flags: MessageFlags.Ephemeral
-        });
-    }
-
-    // ==========================================
-    // DENY
-    // ==========================================
-
-    if (action === 'inactivity_deny') {
-        const originalEmbed =
-            interaction.message.embeds[0];
-
-        const deniedEmbed =
-            originalEmbed
-                ? EmbedBuilder.from(originalEmbed)
-                : new EmbedBuilder()
-                    .setTitle('Inactivity Request');
-
-        deniedEmbed
-            .setColor(0x8B0000)
-            .addFields({
-                name: 'Decision',
-                value:
-                    `Denied by <@${interaction.user.id}>`,
-                inline: false
-            })
-            .setFooter({
-                text: 'Inactivity Requests'
-            });
-
-        await interaction.message.edit({
-            embeds: [deniedEmbed],
-            components: []
-        });
-
         try {
-            await requestUser.send(
-                `Your inactivity request in ${interaction.guild.name} has been denied by ${interaction.user.username}.`
+            console.log(
+                'Registering commands...'
+            );
+
+            await rest.put(
+                Routes.applicationGuildCommands(
+                    CLIENT_ID,
+                    GUILD_ID
+                ),
+                {
+                    body: commands
+                }
+            );
+
+            console.log(
+                `Commands registered: ${commands.length}`
             );
         } catch (error) {
             console.error(
-                'Unable to DM inactivity denial:',
+                'Command registration error:',
                 error
             );
         }
-
-        await sendAudit({
-            action: 'Inactivity Request Denied',
-            userId: requestUser.id,
-            username: requestUser.user.username,
-            executorId: interaction.user.id,
-            executorUsername: interaction.user.username,
-            targetId: requestUser.id,
-            targetName: requestUser.user.username,
-            details:
-                `Request denied by ${interaction.user.username}.`
-        });
-
-        return interaction.reply({
-            content:
-                'Inactivity request denied.',
-            flags: MessageFlags.Ephemeral
-        });
     }
+);
 
-    // ==========================================
-    // ACCEPT
-    // ==========================================
-
-    const hiatusRole =
-        interaction.guild.roles.cache.find(
-            role => role.name === HIATUS_ROLE_NAME
-        );
-
-    if (!hiatusRole) {
-        return interaction.reply({
-            content:
-                `The role "${HIATUS_ROLE_NAME}" could not be found.`,
-            flags: MessageFlags.Ephemeral
-        });
-    }
-
-    if (
-        hiatusRole.position >=
-        interaction.guild.members.me.roles.highest.position
-    ) {
-        return interaction.reply({
-            content:
-                `I cannot assign "${HIATUS_ROLE_NAME}" because that role is above my highest role.`,
-            flags: MessageFlags.Ephemeral
-        });
-    }
-
-    try {
-        await requestUser.roles.add(
-            hiatusRole,
-            `Inactivity request approved by ${interaction.user.username}`
-        );
-    } catch (error) {
-        console.error(
-            'Hiatus role assignment error:',
-            error
-        );
-
-        return interaction.reply({
-            content:
-                'I could not assign the Hiatus Notice role.',
-            flags: MessageFlags.Ephemeral
-        });
-    }
-
-    const originalEmbed =
-        interaction.message.embeds[0];
-
-    const acceptedEmbed =
-        originalEmbed
-            ? EmbedBuilder.from(originalEmbed)
-            : new EmbedBuilder()
-                .setTitle('Inactivity Request');
-
-    acceptedEmbed
-        .setColor(0x355E3B)
-        .addFields({
-            name: 'Decision',
-            value:
-                `Accepted by <@${interaction.user.id}>`,
-            inline: false
-        })
-        .setFooter({
-            text: 'Inactivity Requests'
-        });
-
-    await interaction.message.edit({
-        embeds: [acceptedEmbed],
-        components: []
-    });
-
-    try {
-        await requestUser.send(
-            `Your inactivity request in ${interaction.guild.name} has been accepted by ${interaction.user.username}.\n\n` +
-            `The **${HIATUS_ROLE_NAME}** role has been added to you.\n` +
-            `Your inactivity period ends <t:${endTimestamp}:F>.`
-        );
-    } catch (error) {
-        console.error(
-            'Unable to DM inactivity approval:',
-            error
-        );
-    }
-
-    await sendAudit({
-        action: 'Inactivity Request Accepted',
-        userId: requestUser.id,
-        username: requestUser.user.username,
-        executorId: interaction.user.id,
-        executorUsername: interaction.user.username,
-        targetId: requestUser.id,
-        targetName: requestUser.user.username,
-        details:
-            `**From:** <t:${startTimestamp}:F>\n` +
-            `**Until:** <t:${endTimestamp}:F>\n` +
-            `**Role:** ${HIATUS_ROLE_NAME}`
-    });
-
-    return interaction.reply({
-        content:
-            `Inactivity request approved. ${HIATUS_ROLE_NAME} has been assigned.`,
-        flags: MessageFlags.Ephemeral
-    });
-}
-
-// ==========================================
-// READY
-// ==========================================
-
-client.once('clientReady', async () => {
-    console.log(
-        `Bot is online as ${client.user.tag}`
-    );
-
-    try {
-        console.log('Registering commands...');
-
-        await rest.put(
-            Routes.applicationGuildCommands(
-                CLIENT_ID,
-                GUILD_ID
-            ),
-            {
-                body: commands
+client.on(
+    'messageDelete',
+    async message => {
+        try {
+            if (!message.guild) {
+                return;
             }
-        );
 
-        console.log(
-            `Commands registered: ${commands.length}`
-        );
-    } catch (error) {
-        console.error(
-            'Command registration error:',
-            error
-        );
+            const entry =
+                await getRecentAuditEntry(
+                    message.guild,
+                    AuditLogEvent.MessageDelete,
+                    message.author?.id
+                );
+
+            const executor =
+                await auditExecutor(entry);
+
+            const content =
+                message.content ||
+                'Message content unavailable';
+
+            await sendAudit({
+                action: 'Message Deleted',
+                userId:
+                    message.author?.id || null,
+                username:
+                    message.author?.username || null,
+                executorId:
+                    executor.id,
+                executorUsername:
+                    executor.username,
+                channel:
+                    message.channel,
+                targetId:
+                    message.id,
+                targetName:
+                    message.author?.username ||
+                    'Unknown',
+                details:
+                    `**Message ID:** \`${message.id}\`\n` +
+                    `**Content:** ${content.slice(0, 1000)}`
+            });
+        } catch (error) {
+            console.error(
+                'Message delete audit error:',
+                error
+            );
+        }
     }
-});
-
-// ==========================================
-// MESSAGE DELETED
-// ==========================================
-
-client.on('messageDelete', async message => {
-    try {
-        if (!message.guild) return;
-
-        const entry = await getRecentAuditEntry(
-            message.guild,
-            AuditLogEvent.MessageDelete,
-            message.author?.id
-        );
-
-        const executor =
-            await auditExecutor(entry);
-
-        const content =
-            message.content ||
-            'Message content unavailable';
-
-        await sendAudit({
-            action: 'Message Deleted',
-            userId:
-                message.author?.id || null,
-            username:
-                message.author?.username || null,
-            executorId:
-                executor.id,
-            executorUsername:
-                executor.username,
-            channel:
-                message.channel,
-            details:
-                `**Message ID:** \`${message.id}\`\n` +
-                `**Content:** ${content.slice(0, 1000)}`
-        });
-    } catch (error) {
-        console.error(
-            'Message delete audit error:',
-            error
-        );
-    }
-});
-
-// ==========================================
-// MESSAGE EDITED
-// ==========================================
+);
 
 client.on(
     'messageUpdate',
-    async (oldMessage, newMessage) => {
+    async (
+        oldMessage,
+        newMessage
+    ) => {
         try {
-            if (!newMessage.guild) return;
+            if (!newMessage.guild) {
+                return;
+            }
 
             if (
                 oldMessage.content ===
@@ -649,15 +273,24 @@ client.on(
             await sendAudit({
                 action: 'Message Edited',
                 userId:
-                    newMessage.author?.id || null,
+                    newMessage.author?.id ||
+                    null,
                 username:
-                    newMessage.author?.username || null,
+                    newMessage.author?.username ||
+                    null,
                 executorId:
-                    newMessage.author?.id || null,
+                    newMessage.author?.id ||
+                    null,
                 executorUsername:
-                    newMessage.author?.username || null,
+                    newMessage.author?.username ||
+                    null,
                 channel:
                     newMessage.channel,
+                targetId:
+                    newMessage.id,
+                targetName:
+                    newMessage.author?.username ||
+                    'Unknown',
                 details:
                     `**Message ID:** \`${newMessage.id}\`\n` +
                     `**Before:** ${String(
@@ -678,58 +311,57 @@ client.on(
     }
 );
 
-// ==========================================
-// MEMBER BANNED
-// ==========================================
+client.on(
+    'guildBanAdd',
+    async banInfo => {
+        try {
+            const guild =
+                banInfo.guild;
 
-client.on('guildBanAdd', async banInfo => {
-    try {
-        const guild = banInfo.guild;
-        const user = banInfo.user;
+            const user =
+                banInfo.user;
 
-        const entry =
-            await getRecentAuditEntry(
-                guild,
-                AuditLogEvent.MemberBanAdd,
-                user.id
+            const entry =
+                await getRecentAuditEntry(
+                    guild,
+                    AuditLogEvent.MemberBanAdd,
+                    user.id
+                );
+
+            const executor =
+                await auditExecutor(entry);
+
+            await sendAudit({
+                action: 'Member Banned',
+                userId: user.id,
+                username: user.username,
+                executorId:
+                    executor.id,
+                executorUsername:
+                    executor.username,
+                targetId: user.id,
+                targetName:
+                    user.username,
+                reason:
+                    entry?.reason ||
+                    'No reason provided'
+            });
+        } catch (error) {
+            console.error(
+                'Ban audit error:',
+                error
             );
-
-        const executor =
-            await auditExecutor(entry);
-
-        await sendAudit({
-            action: 'Member Banned',
-            userId: user.id,
-            username: user.username,
-            executorId: executor.id,
-            executorUsername: executor.username,
-            targetId: user.id,
-            targetName: user.username,
-            reason:
-                entry?.reason ||
-                'No reason provided'
-        });
-    } catch (error) {
-        console.error(
-            'Ban audit error:',
-            error
-        );
+        }
     }
-});
-
-// ==========================================
-// MEMBER KICKED / LEFT
-// ==========================================
+);
 
 client.on(
     'guildMemberRemove',
     async member => {
         try {
-            const guild = member.guild;
-
             const entry =
                 await getRecentAuditEntry(
-                    guild,
+                    member.guild,
                     AuditLogEvent.MemberKick,
                     member.id
                 );
@@ -737,8 +369,14 @@ client.on(
             if (!entry) {
                 await sendAudit({
                     action: 'Member Left',
-                    userId: member.id,
+                    userId:
+                        member.id,
                     username:
+                        member.user?.username ||
+                        'Unknown',
+                    targetId:
+                        member.id,
+                    targetName:
                         member.user?.username ||
                         'Unknown',
                     details:
@@ -753,14 +391,17 @@ client.on(
 
             await sendAudit({
                 action: 'Member Kicked',
-                userId: member.id,
+                userId:
+                    member.id,
                 username:
                     member.user?.username ||
                     'Unknown',
-                executorId: executor.id,
+                executorId:
+                    executor.id,
                 executorUsername:
                     executor.username,
-                targetId: member.id,
+                targetId:
+                    member.id,
                 targetName:
                     member.user?.username ||
                     'Unknown',
@@ -777,13 +418,12 @@ client.on(
     }
 );
 
-// ==========================================
-// TIMEOUT / TIMEOUT REMOVED / ROLES
-// ==========================================
-
 client.on(
     'guildMemberUpdate',
-    async (oldMember, newMember) => {
+    async (
+        oldMember,
+        newMember
+    ) => {
         try {
             const oldTimeout =
                 oldMember.communicationDisabledUntilTimestamp;
@@ -791,7 +431,10 @@ client.on(
             const newTimeout =
                 newMember.communicationDisabledUntilTimestamp;
 
-            if (!oldTimeout && newTimeout) {
+            if (
+                !oldTimeout &&
+                newTimeout
+            ) {
                 const entry =
                     await getRecentAuditEntry(
                         newMember.guild,
@@ -803,16 +446,23 @@ client.on(
                     await auditExecutor(entry);
 
                 await sendAudit({
-                    action: 'Member Timed Out',
-                    userId: newMember.id,
+                    action:
+                        'Member Timed Out',
+                    userId:
+                        newMember.id,
                     username:
                         newMember.user.username,
-                    executorId: executor.id,
+                    executorId:
+                        executor.id,
                     executorUsername:
                         executor.username,
-                    targetId: newMember.id,
+                    targetId:
+                        newMember.id,
                     targetName:
                         newMember.user.username,
+                    reason:
+                        entry?.reason ||
+                        'No reason provided',
                     details:
                         `**Until:** <t:${Math.floor(
                             newTimeout / 1000
@@ -822,7 +472,10 @@ client.on(
                 return;
             }
 
-            if (oldTimeout && !newTimeout) {
+            if (
+                oldTimeout &&
+                !newTimeout
+            ) {
                 const entry =
                     await getRecentAuditEntry(
                         newMember.guild,
@@ -834,16 +487,23 @@ client.on(
                     await auditExecutor(entry);
 
                 await sendAudit({
-                    action: 'Timeout Removed',
-                    userId: newMember.id,
+                    action:
+                        'Timeout Removed',
+                    userId:
+                        newMember.id,
                     username:
                         newMember.user.username,
-                    executorId: executor.id,
+                    executorId:
+                        executor.id,
                     executorUsername:
                         executor.username,
-                    targetId: newMember.id,
+                    targetId:
+                        newMember.id,
                     targetName:
                         newMember.user.username,
+                    reason:
+                        entry?.reason ||
+                        'No reason provided',
                     details:
                         'The member timeout was removed.'
                 });
@@ -872,66 +532,83 @@ client.on(
                 );
 
             if (
-                addedRoleIds.length ||
-                removedRoleIds.length
+                !addedRoleIds.length &&
+                !removedRoleIds.length
             ) {
-                const entry =
-                    await getRecentAuditEntry(
-                        newMember.guild,
-                        AuditLogEvent.MemberRoleUpdate,
-                        newMember.id
+                return;
+            }
+
+            const entry =
+                await getRecentAuditEntry(
+                    newMember.guild,
+                    AuditLogEvent.MemberRoleUpdate,
+                    newMember.id
+                );
+
+            const executor =
+                await auditExecutor(entry);
+
+            for (
+                const roleId of addedRoleIds
+            ) {
+                const role =
+                    newMember.guild.roles.cache.get(
+                        roleId
                     );
 
-                const executor =
-                    await auditExecutor(entry);
-
-                for (const roleId of addedRoleIds) {
-                    const role =
-                        newMember.guild.roles.cache.get(
-                            roleId
-                        );
-
-                    if (!role) continue;
-
-                    await sendAudit({
-                        action: 'Role Added',
-                        userId: newMember.id,
-                        username:
-                            newMember.user.username,
-                        executorId:
-                            executor.id,
-                        executorUsername:
-                            executor.username,
-                        targetId: role.id,
-                        targetName: role.name,
-                        details:
-                            `**Role:** <@&${role.id}>`
-                    });
+                if (!role) {
+                    continue;
                 }
 
-                for (const roleId of removedRoleIds) {
-                    const role =
-                        oldMember.guild.roles.cache.get(
-                            roleId
-                        );
+                await sendAudit({
+                    action: 'Role Added',
+                    userId:
+                        newMember.id,
+                    username:
+                        newMember.user.username,
+                    executorId:
+                        executor.id,
+                    executorUsername:
+                        executor.username,
+                    targetId:
+                        role.id,
+                    targetName:
+                        role.name,
+                    details:
+                        `**Role:** <@&${role.id}>`
+                });
+            }
 
-                    if (!role) continue;
+            for (
+                const roleId of removedRoleIds
+            ) {
+                const role =
+                    oldMember.guild.roles.cache.get(
+                        roleId
+                    );
 
-                    await sendAudit({
-                        action: 'Role Removed',
-                        userId: newMember.id,
-                        username:
-                            newMember.user.username,
-                        executorId:
-                            executor.id,
-                        executorUsername:
-                            executor.username,
-                        targetId: role.id,
-                        targetName: role.name,
-                        details:
-                            `**Role:** \`${role.name}\``
-                    });
+                if (!role) {
+                    continue;
                 }
+
+                await sendAudit({
+                    action:
+                        'Role Removed',
+                    userId:
+                        newMember.id,
+                    username:
+                        newMember.user.username,
+                    executorId:
+                        executor.id,
+                    executorUsername:
+                        executor.username,
+                    targetId:
+                        role.id,
+                    targetName:
+                        role.name,
+                    details:
+                        `**Role:** \`${role.name}\``
+                });
             }
         } catch (error) {
             console.error(
@@ -942,24 +619,28 @@ client.on(
     }
 );
 
-// ==========================================
-// CHANNEL LOCKED / UNLOCKED / UPDATED
-// ==========================================
-
 client.on(
     'channelUpdate',
-    async (oldChannel, newChannel) => {
+    async (
+        oldChannel,
+        newChannel
+    ) => {
         try {
-            if (!newChannel.guild) return;
+            if (!newChannel.guild) {
+                return;
+            }
+
+            const everyoneRole =
+                newChannel.guild.roles.everyone;
 
             const oldOverwrite =
                 oldChannel.permissionOverwrites.cache.get(
-                    newChannel.guild.roles.everyone.id
+                    everyoneRole.id
                 );
 
             const newOverwrite =
                 newChannel.permissionOverwrites.cache.get(
-                    newChannel.guild.roles.everyone.id
+                    everyoneRole.id
                 );
 
             const oldSend =
@@ -991,10 +672,16 @@ client.on(
                         newSend
                             ? 'Channel Locked'
                             : 'Channel Unlocked',
-                    executorId: executor.id,
+                    executorId:
+                        executor.id,
                     executorUsername:
                         executor.username,
-                    channel: newChannel,
+                    channel:
+                        newChannel,
+                    targetId:
+                        newChannel.id,
+                    targetName:
+                        newChannel.name,
                     details:
                         newSend
                             ? 'Sending messages was disabled for @everyone.'
@@ -1058,11 +745,18 @@ client.on(
                 await auditExecutor(entry);
 
             await sendAudit({
-                action: 'Channel Updated',
-                executorId: executor.id,
+                action:
+                    'Channel Updated',
+                executorId:
+                    executor.id,
                 executorUsername:
                     executor.username,
-                channel: newChannel,
+                channel:
+                    newChannel,
+                targetId:
+                    newChannel.id,
+                targetName:
+                    newChannel.name,
                 details:
                     changes.join('\n')
             });
@@ -1075,15 +769,13 @@ client.on(
     }
 );
 
-// ==========================================
-// CHANNEL CREATED
-// ==========================================
-
 client.on(
     'channelCreate',
     async channel => {
         try {
-            if (!channel.guild) return;
+            if (!channel.guild) {
+                return;
+            }
 
             const entry =
                 await getRecentAuditEntry(
@@ -1096,11 +788,17 @@ client.on(
                 await auditExecutor(entry);
 
             await sendAudit({
-                action: 'Channel Created',
-                executorId: executor.id,
+                action:
+                    'Channel Created',
+                executorId:
+                    executor.id,
                 executorUsername:
                     executor.username,
                 channel,
+                targetId:
+                    channel.id,
+                targetName:
+                    channel.name,
                 details:
                     `**Name:** \`${channel.name}\`\n` +
                     `**Channel ID:** \`${channel.id}\`\n` +
@@ -1115,15 +813,13 @@ client.on(
     }
 );
 
-// ==========================================
-// CHANNEL DELETED
-// ==========================================
-
 client.on(
     'channelDelete',
     async channel => {
         try {
-            if (!channel.guild) return;
+            if (!channel.guild) {
+                return;
+            }
 
             const entry =
                 await getRecentAuditEntry(
@@ -1136,12 +832,17 @@ client.on(
                 await auditExecutor(entry);
 
             await sendAudit({
-                action: 'Channel Deleted',
-                executorId: executor.id,
+                action:
+                    'Channel Deleted',
+                executorId:
+                    executor.id,
                 executorUsername:
                     executor.username,
+                targetId:
+                    channel.id,
+                targetName:
+                    channel.name,
                 details:
-                    `**Name:** \`${channel.name}\`\n` +
                     `**Channel ID:** \`${channel.id}\``
             });
         } catch (error) {
@@ -1152,10 +853,6 @@ client.on(
         }
     }
 );
-
-// ==========================================
-// ROLE CREATED
-// ==========================================
 
 client.on(
     'roleCreate',
@@ -1172,10 +869,16 @@ client.on(
                 await auditExecutor(entry);
 
             await sendAudit({
-                action: 'Role Created',
-                executorId: executor.id,
+                action:
+                    'Role Created',
+                executorId:
+                    executor.id,
                 executorUsername:
                     executor.username,
+                targetId:
+                    role.id,
+                targetName:
+                    role.name,
                 details:
                     `**Role:** <@&${role.id}>\n` +
                     `**Role Name:** \`${role.name}\`\n` +
@@ -1189,10 +892,6 @@ client.on(
         }
     }
 );
-
-// ==========================================
-// ROLE DELETED
-// ==========================================
 
 client.on(
     'roleDelete',
@@ -1209,10 +908,16 @@ client.on(
                 await auditExecutor(entry);
 
             await sendAudit({
-                action: 'Role Deleted',
-                executorId: executor.id,
+                action:
+                    'Role Deleted',
+                executorId:
+                    executor.id,
                 executorUsername:
                     executor.username,
+                targetId:
+                    role.id,
+                targetName:
+                    role.name,
                 details:
                     `**Role Name:** \`${role.name}\`\n` +
                     `**Role ID:** \`${role.id}\``
@@ -1226,13 +931,12 @@ client.on(
     }
 );
 
-// ==========================================
-// ROLE UPDATED
-// ==========================================
-
 client.on(
     'roleUpdate',
-    async (oldRole, newRole) => {
+    async (
+        oldRole,
+        newRole
+    ) => {
         try {
             const changes = [];
 
@@ -1296,10 +1000,16 @@ client.on(
                 await auditExecutor(entry);
 
             await sendAudit({
-                action: 'Role Updated',
-                executorId: executor.id,
+                action:
+                    'Role Updated',
+                executorId:
+                    executor.id,
                 executorUsername:
                     executor.username,
+                targetId:
+                    newRole.id,
+                targetName:
+                    newRole.name,
                 details:
                     `**Role:** \`${newRole.name}\`\n` +
                     changes.join('\n')
@@ -1313,18 +1023,20 @@ client.on(
     }
 );
 
-// ==========================================
-// MEMBER JOINED
-// ==========================================
-
 client.on(
     'guildMemberAdd',
     async member => {
         try {
             await sendAudit({
-                action: 'Member Joined',
-                userId: member.id,
+                action:
+                    'Member Joined',
+                userId:
+                    member.id,
                 username:
+                    member.user.username,
+                targetId:
+                    member.id,
+                targetName:
                     member.user.username,
                 details:
                     `**Account Created:** <t:${Math.floor(
@@ -1340,43 +1052,36 @@ client.on(
     }
 );
 
-// ==========================================
-// INTERACTIONS
-// ==========================================
-
 client.on(
     'interactionCreate',
     async interaction => {
         try {
-            // ==========================================
-            // BUTTONS
-            // ==========================================
-
             if (interaction.isButton()) {
                 if (
                     interaction.customId.startsWith(
                         'inactivity_'
                     )
                 ) {
-                    await handleInactivityButton(
-                        interaction
+                    await inactivity.handleButton(
+                        interaction,
+                        hasCommandPermission,
+                        sendAudit
                     );
                 }
 
                 return;
             }
 
-            // ==========================================
-            // AUTOCOMPLETE
-            // ==========================================
-
             if (interaction.isAutocomplete()) {
                 if (
                     warn.autocomplete &&
                     (
-                        interaction.commandName === 'warn' ||
-                        interaction.commandName === 'unwarn' ||
-                        interaction.commandName === 'viewwarns'
+                        interaction.commandName ===
+                            'warn' ||
+                        interaction.commandName ===
+                            'unwarn' ||
+                        interaction.commandName ===
+                            'viewwarns'
                     )
                 ) {
                     await warn.autocomplete(
@@ -1394,16 +1099,15 @@ client.on(
             const commandName =
                 interaction.commandName;
 
-            // ==========================================
-            // PERMISSION CHECK
-            // ==========================================
-
-            if (COMMAND_RANKS[commandName]) {
+            if (
+                COMMAND_RANKS[commandName]
+            ) {
                 if (!interaction.guild) {
                     return interaction.reply({
                         content:
                             'This command can only be used in a server.',
-                        flags: MessageFlags.Ephemeral
+                        flags:
+                            MessageFlags.Ephemeral
                     });
                 }
 
@@ -1421,31 +1125,26 @@ client.on(
                     return interaction.reply({
                         content:
                             'You do not have the required rank to use this command.',
-                        flags: MessageFlags.Ephemeral
+                        flags:
+                            MessageFlags.Ephemeral
                     });
                 }
             }
 
-            // ==========================================
-            // INACTIVITY
-            // ==========================================
-
             if (
-                commandName === 'inactivity'
+                commandName ===
+                'inactivity'
             ) {
-                await createInactivityRequest(
+                await inactivity.execute(
                     interaction
                 );
 
                 return;
             }
 
-            // ==========================================
-            // COMMAND ROUTING
-            // ==========================================
-
             if (
-                commandName === 'profile'
+                commandName ===
+                'profile'
             ) {
                 await profile.execute(
                     interaction
@@ -1454,7 +1153,8 @@ client.on(
             }
 
             if (
-                commandName === 'marks'
+                commandName ===
+                'marks'
             ) {
                 await marks.execute(
                     interaction
@@ -1463,7 +1163,8 @@ client.on(
             }
 
             if (
-                commandName === 'purge'
+                commandName ===
+                'purge'
             ) {
                 await purge.execute(
                     interaction
@@ -1522,7 +1223,8 @@ client.on(
             }
 
             if (
-                commandName === 'history'
+                commandName ===
+                'history'
             ) {
                 await history.execute(
                     interaction
@@ -1531,7 +1233,8 @@ client.on(
             }
 
             if (
-                commandName === 'modlogs'
+                commandName ===
+                'modlogs'
             ) {
                 await modlogs.execute(
                     interaction
@@ -1540,7 +1243,8 @@ client.on(
             }
 
             if (
-                commandName === 'cases'
+                commandName ===
+                'cases'
             ) {
                 await cases.execute(
                     interaction
@@ -1549,7 +1253,8 @@ client.on(
             }
 
             if (
-                commandName === 'staffhistory'
+                commandName ===
+                'staffhistory'
             ) {
                 await staffhistory.execute(
                     interaction
@@ -1567,7 +1272,6 @@ client.on(
                 );
                 return;
             }
-
         } catch (error) {
             console.error(
                 'Command/interaction error:',
@@ -1582,13 +1286,15 @@ client.on(
                     await interaction.followUp({
                         content:
                             'There was an error while processing this request.',
-                        flags: MessageFlags.Ephemeral
+                        flags:
+                            MessageFlags.Ephemeral
                     });
                 } else {
                     await interaction.reply({
                         content:
                             'There was an error while processing this request.',
-                        flags: MessageFlags.Ephemeral
+                        flags:
+                            MessageFlags.Ephemeral
                     });
                 }
             } catch {}
@@ -1596,13 +1302,11 @@ client.on(
     }
 );
 
-// ==========================================
-// LOGIN
-// ==========================================
-
 client.login(TOKEN)
     .then(() => {
-        console.log('Login successful.');
+        console.log(
+            'Login successful.'
+        );
     })
     .catch(error => {
         console.error(

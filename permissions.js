@@ -8,7 +8,6 @@ const RANKS = [
 ];
 
 const COMMAND_RANKS = {
-    // Moderators+
     profile: 'Moderators',
     warn: 'Moderators',
     unwarn: 'Moderators',
@@ -20,7 +19,6 @@ const COMMAND_RANKS = {
     unlock: 'Moderators',
     inactivity: 'Moderators',
 
-    // Administrators+
     marks: 'Administrators',
     ban: 'Administrators',
     unban: 'Administrators',
@@ -54,14 +52,18 @@ function getMemberRank(member) {
 }
 
 function hasCommandPermission(member, commandName) {
-    const requiredRank = COMMAND_RANKS[commandName];
+    const requiredRank =
+        COMMAND_RANKS[commandName];
 
     if (!requiredRank) {
         return true;
     }
 
-    const memberRank = getMemberRank(member);
-    const requiredRankIndex = RANKS.indexOf(requiredRank);
+    const memberRank =
+        getMemberRank(member);
+
+    const requiredRankIndex =
+        RANKS.indexOf(requiredRank);
 
     return (
         memberRank !== -1 &&
@@ -70,10 +72,16 @@ function hasCommandPermission(member, commandName) {
 }
 
 function canModerateTarget(moderator, target) {
-    const moderatorRank = getMemberRank(moderator);
-    const targetRank = getMemberRank(target);
+    const moderatorRank =
+        getMemberRank(moderator);
 
-    if (moderatorRank === RANKS.indexOf('Founder')) {
+    const targetRank =
+        getMemberRank(target);
+
+    if (
+        moderatorRank ===
+        RANKS.indexOf('Founder')
+    ) {
         return true;
     }
 
@@ -89,7 +97,8 @@ function canModerateTarget(moderator, target) {
 }
 
 function getRankName(member) {
-    const rank = getMemberRank(member);
+    const rank =
+        getMemberRank(member);
 
     if (rank === -1) {
         return 'Member';
