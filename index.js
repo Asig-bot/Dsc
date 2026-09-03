@@ -43,15 +43,23 @@ const commands = [
 
     purge.data.toJSON(),
 
-    ...warn.data.map(command => command.toJSON()),
+    ...warn.data.map(command =>
+        command.toJSON()
+    ),
 
-    ...ban.data.map(command => command.toJSON()),
+    ...ban.data.map(command =>
+        command.toJSON()
+    ),
 
     kick.data.toJSON(),
 
-    ...timeout.data.map(command => command.toJSON()),
+    ...timeout.data.map(command =>
+        command.toJSON()
+    ),
 
-    ...lock.data.map(command => command.toJSON()),
+    ...lock.data.map(command =>
+        command.toJSON()
+    ),
 
     history.data.toJSON(),
 
@@ -140,23 +148,30 @@ client.on(
                     return interaction.reply({
                         content:
                             '❌ You do not have the required rank to use this command.',
-                        flags: MessageFlags.Ephemeral
+                        flags:
+                            MessageFlags.Ephemeral
                     });
                 }
             }
 
             if (commandName === 'profile') {
-                await profile.execute(interaction);
+                await profile.execute(
+                    interaction
+                );
                 return;
             }
 
             if (commandName === 'marks') {
-                await marks.execute(interaction);
+                await marks.execute(
+                    interaction
+                );
                 return;
             }
 
             if (commandName === 'purge') {
-                await purge.execute(interaction);
+                await purge.execute(
+                    interaction
+                );
                 return;
             }
 
@@ -165,7 +180,9 @@ client.on(
                 commandName === 'unwarn' ||
                 commandName === 'viewwarns'
             ) {
-                await warn.execute(interaction);
+                await warn.execute(
+                    interaction
+                );
                 return;
             }
 
@@ -173,12 +190,16 @@ client.on(
                 commandName === 'ban' ||
                 commandName === 'unban'
             ) {
-                await ban.execute(interaction);
+                await ban.execute(
+                    interaction
+                );
                 return;
             }
 
             if (commandName === 'kick') {
-                await kick.execute(interaction);
+                await kick.execute(
+                    interaction
+                );
                 return;
             }
 
@@ -186,7 +207,9 @@ client.on(
                 commandName === 'timeout' ||
                 commandName === 'untimeout'
             ) {
-                await timeout.execute(interaction);
+                await timeout.execute(
+                    interaction
+                );
                 return;
             }
 
@@ -194,27 +217,37 @@ client.on(
                 commandName === 'lock' ||
                 commandName === 'unlock'
             ) {
-                await lock.execute(interaction);
+                await lock.execute(
+                    interaction
+                );
                 return;
             }
 
             if (commandName === 'history') {
-                await history.execute(interaction);
+                await history.execute(
+                    interaction
+                );
                 return;
             }
 
             if (commandName === 'modlogs') {
-                await modlogs.execute(interaction);
+                await modlogs.execute(
+                    interaction
+                );
                 return;
             }
 
             if (commandName === 'cases') {
-                await cases.execute(interaction);
+                await cases.execute(
+                    interaction
+                );
                 return;
             }
 
             if (commandName === 'staffhistory') {
-                await staffhistory.execute(interaction);
+                await staffhistory.execute(
+                    interaction
+                );
                 return;
             }
 
@@ -223,7 +256,9 @@ client.on(
                 commandName === 'addnote' ||
                 commandName === 'removenote'
             ) {
-                await notes.execute(interaction);
+                await notes.execute(
+                    interaction
+                );
                 return;
             }
 
@@ -243,13 +278,15 @@ client.on(
                     await interaction.followUp({
                         content:
                             '❌ There was an error while executing this command.',
-                        flags: MessageFlags.Ephemeral
+                        flags:
+                            MessageFlags.Ephemeral
                     });
                 } else {
                     await interaction.reply({
                         content:
                             '❌ There was an error while executing this command.',
-                        flags: MessageFlags.Ephemeral
+                        flags:
+                            MessageFlags.Ephemeral
                     });
                 }
 
