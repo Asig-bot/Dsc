@@ -15,7 +15,7 @@ const {
 } = require('./permissions.js');
 
 const {
-    sendActionLog
+    sendServerAuditLog
 } = require('./actionlogs.js');
 
 const DATA_DIR =
@@ -401,7 +401,7 @@ module.exports = {
 
             try {
 
-                await sendActionLog({
+                await sendServerAuditLog({
                     client:
                         interaction.client,
                     action:
@@ -428,8 +428,7 @@ module.exports = {
 
             return;
         }
-
-        // ==========================================
+                // ==========================================
         // REMOVE NOTE
         // ==========================================
 
@@ -733,7 +732,7 @@ module.exports = {
 
                             try {
 
-                                await sendActionLog({
+                                await sendServerAuditLog({
                                     client:
                                         interaction.client,
                                     action:
