@@ -1,115 +1,138 @@
 const {
     SlashCommandBuilder,
-    PermissionFlagsBits,
     MessageFlags
 } = require('discord.js');
 
-const { sendActionLog } = require('./actionlogs.js');
+const {
+    getMemberRank,
+    hasCommandPermission,
+    RANKS
+} = require('./permissions.js');
+
+const MAX_PURGE = {
+    Moderator: 100,
+    Administrator: 1000,
+    'Head of Management': 10000,
+    Founder: 100000
+};
 
 module.exports = {
     data: new SlashCommandBuilder()
         .setName('purge')
-        .setDescription('Delete recent messages')
-
+        .setDescription('Delete messages from this channel')
         .addIntegerOption(option =>
             option
                 .setName('amount')
                 .setDescription('Number of messages to delete')
-                .setRequired(true)
                 .setMinValue(1)
-                .setMaxValue(100)
-        )
-
-        .addStringOption(option =>
-            option
-                .setName('reason')
-                .setDescription('Reason for the purge')
+                .setMaxValue(100000)
                 .setRequired(true)
         ),
 
     async execute(interaction) {
-        const amount =
-            interaction.options.getInteger('amount');
 
-        const reason =
-            interaction.options.getString('reason');
-
-        // Extra Discord permission check
-        if (
-            !interaction.member.permissions.has(
-                PermissionFlagsBits.ManageMessages
-            )
-        ) {
+        if (!hasCommandPermission(interaction.member, 'purge')) {
             return interaction.reply({
                 content:
-                    '❌ You do not have the Discord **Manage Messages** permission.',
+                    '❌ You do not have permission to use this command.',
                 flags: MessageFlags.Ephemeral
             });
         }
 
-        // Acknowledge the interaction before purging
+        const rankIndex =
+            getMemberRank(interaction.member);
+
+        if (rankIndex === -1) {
+            return interaction.reply({
+                content:
+                    '❌ You do not have a staff rank.',
+                flags: MessageFlags.Ephemeral
+            });
+        }
+
+        const rank =
+            RANKS[rankIndex];
+
+        const maxAmount =
+            MAX_PURGE[rank];
+
+        if (!maxAmount) {
+            return interaction.reply({
+                content:
+                    '❌ Your rank cannot use purge.',
+                flags: MessageFlags.Ephemeral
+            });
+        }
+
+        const amount =
+            interaction.options.getInteger('amount');
+
+        if (amount > maxAmount) {
+            return interaction.reply({
+                content:
+                    `❌ **${rank}** can only purge up to **${maxAmount.toLocaleString()}** messages.`,
+                flags: MessageFlags.Ephemeral
+            });
+        }
+
         await interaction.deferReply({
             flags: MessageFlags.Ephemeral
         });
 
+        let remaining = amount;
+        let deleted = 0;
+
         try {
-            const deleted =
-                await interaction.channel.bulkDelete(
-                    amount,
-                    true
-                );
+            while (remaining > 0) {
 
-            const count = deleted.size;
+                const batchSize =
+                    Math.min(remaining, 100);
 
-            // Private confirmation for the moderator
-            await interaction.editReply({
-                content:
-                    `Successfully purged ${count} message${count === 1 ? '' : 's'}.`
-            });
+                const messages =
+                    await interaction.channel.messages.fetch({
+                        limit: batchSize
+                    });
 
-            // Delete the private confirmation after 4 seconds
-            setTimeout(async () => {
-                try {
-                    await interaction.deleteReply();
-                } catch {}
-            }, 4000);
+                if (!messages.size) {
+                    break;
+                }
 
-            // Audit log
-            try {
-                await sendActionLog({
-                    client: interaction.client,
-                    action: 'Purge',
-                    moderator: interaction.user,
-                    reason,
-                    channel: interaction.channel,
-                    extra:
-                        `**Requested:** ${amount}\n` +
-                        `**Deleted:** ${count}`
-                });
-            } catch (error) {
-                console.error(
-                    'Purge audit log error:',
-                    error
-                );
+                const deletedMessages =
+                    await interaction.channel.bulkDelete(
+                        messages,
+                        true
+                    );
+
+                deleted +=
+                    deletedMessages.size;
+
+                remaining -=
+                    deletedMessages.size;
+
+                if (
+                    deletedMessages.size === 0 ||
+                    messages.size < batchSize
+                ) {
+                    break;
+                }
             }
 
+            return interaction.editReply({
+                content:
+                    `🗑️ Successfully purged **${deleted.toLocaleString()}** message${deleted === 1 ? '' : 's'}.`
+            });
+
         } catch (error) {
+
             console.error(
                 'Purge error:',
                 error
             );
 
-            try {
-                await interaction.editReply({
-                    content:
-                        '❌ I could not purge those messages. Make sure I have **Manage Messages** permission.'
-                });
-            } catch (replyError) {
-                console.error(
-                    'Purge error response failed:',
-                    replyError
-                );
-            }
+            return interaction.editReply({
+                content:
+                    '❌ I could not purge those messages. Make sure I have the required permissions.',
+            });
         }
     }
 };
