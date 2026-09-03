@@ -3,7 +3,10 @@ const {
     GatewayIntentBits,
     REST,
     Routes,
-    MessageFlags
+    MessageFlags,
+    AuditLogEvent,
+    EmbedBuilder,
+    PermissionsBitField
 } = require('discord.js');
 
 const profile = require('./profile.js');
@@ -13,13 +16,16 @@ const purge = require('./purge.js');
 const ban = require('./ban.js');
 const kick = require('./kick.js');
 const timeout = require('./timeout.js');
-
 const lock = require('./lock.js');
 const history = require('./history.js');
 const modlogs = require('./modlogs.js');
 const cases = require('./cases.js');
 const staffhistory = require('./staffhistory.js');
 const notes = require('./notes.js');
+
+const {
+    sendServerAuditLog
+} = require('./actionlogs.js');
 
 const {
     COMMAND_RANKS,
@@ -37,7 +43,10 @@ if (!TOKEN) {
 
 const client = new Client({
     intents: [
-        GatewayIntentBits.Guilds
+        GatewayIntentBits.Guilds,
+        GatewayIntentBits.GuildMembers,
+        GatewayIntentBits.GuildMessages,
+        GatewayIntentBits.MessageContent
     ]
 });
 
@@ -64,43 +73,24 @@ function commandJSON(data) {
 // ==========================================
 
 const commands = [
-    // Profile
     commandJSON(profile.data),
-
-    // Marks
     commandJSON(marks.data),
-
-    // Purge
     commandJSON(purge.data),
 
-    // Warnings
     ...commandJSON(warn.data),
-
-    // Ban / Unban
     ...commandJSON(ban.data),
-
-    // Kick
     commandJSON(kick.data),
-
-    // Timeout / Untimeout
     ...commandJSON(timeout.data),
-
-    // Lock / Unlock
     ...commandJSON(lock.data),
 
-    // History
     commandJSON(history.data),
-
-    // Modlogs
     commandJSON(modlogs.data),
-
-    // Cases
     commandJSON(cases.data),
-
-    // Staff History
     commandJSON(staffhistory.data),
 
-    // Notes / Addnote / Removenote
+    // /notes
+    // /addnote
+    // /removenote
     ...commandJSON(notes.data)
 ];
 
@@ -113,6 +103,65 @@ const rest = new REST({
 }).setToken(TOKEN);
 
 // ==========================================
+// AUDIT HELPERS
+// ==========================================
+
+async function getRecentAuditEntry(
+    guild,
+    type,
+    targetId,
+    maxAge = 10000
+) {
+    try {
+        const logs = await guild.fetchAuditLogs({
+            type,
+            limit: 10
+        });
+
+        const entry = logs.entries.find(entry => {
+            if (targetId && entry.target?.id !== targetId) {
+                return false;
+            }
+
+            return Date.now() - entry.createdTimestamp <= maxAge;
+        });
+
+        return entry || null;
+    } catch (error) {
+        console.error('Audit log fetch error:', error);
+        return null;
+    }
+}
+
+async function auditExecutor(entry) {
+    if (!entry?.executor) {
+        return {
+            id: null,
+            username: null
+        };
+    }
+
+    return {
+        id: entry.executor.id,
+        username:
+            entry.executor.username ||
+            entry.executor.tag ||
+            'Unknown'
+    };
+}
+
+async function sendAudit(options) {
+    try {
+        await sendServerAuditLog({
+            client,
+            ...options
+        });
+    } catch (error) {
+        console.error('Server audit send error:', error);
+    }
+}
+
+// ==========================================
 // READY
 // ==========================================
 
@@ -122,9 +171,7 @@ client.once('clientReady', async () => {
     );
 
     try {
-        console.log(
-            'Registering commands...'
-        );
+        console.log('Registering commands...');
 
         await rest.put(
             Routes.applicationGuildCommands(
@@ -149,13 +196,718 @@ client.once('clientReady', async () => {
 });
 
 // ==========================================
+// 1. MESSAGE DELETED
+// ==========================================
+
+client.on('messageDelete', async message => {
+    try {
+        if (!message.guild) return;
+
+        const entry = await getRecentAuditEntry(
+            message.guild,
+            AuditLogEvent.MessageDelete,
+            message.author?.id
+        );
+
+        const executor = await auditExecutor(entry);
+
+        const content =
+            message.content ||
+            'Message content unavailable';
+
+        await sendAudit({
+            action: '🗑️ Message Deleted',
+            userId: message.author?.id || null,
+            username: message.author?.username || null,
+            executorId: executor.id,
+            executorUsername: executor.username,
+            channel: message.channel,
+            targetId: message.id,
+            targetName: message.author
+                ? message.author.username
+                : 'Unknown',
+            details:
+                `**Message ID:** \`${message.id}\`\n` +
+                `**Content:** ${content.slice(0, 1000)}`
+        });
+
+    } catch (error) {
+        console.error(
+            'Message delete audit error:',
+            error
+        );
+    }
+});
+
+// ==========================================
+// 2. MESSAGE EDITED
+// ==========================================
+
+client.on('messageUpdate', async (oldMessage, newMessage) => {
+    try {
+        if (!newMessage.guild) return;
+
+        if (
+            oldMessage.content === newMessage.content
+        ) {
+            return;
+        }
+
+        await sendAudit({
+            action: '📝 Message Edited',
+            userId: newMessage.author?.id || null,
+            username: newMessage.author?.username || null,
+            executorId: newMessage.author?.id || null,
+            executorUsername:
+                newMessage.author?.username || null,
+            channel: newMessage.channel,
+            targetId: newMessage.id,
+            targetName:
+                newMessage.author?.username ||
+                'Unknown',
+            details:
+                `**Message ID:** \`${newMessage.id}\`\n` +
+                `**Before:** ${String(
+                    oldMessage.content || 'Unavailable'
+                ).slice(0, 450)}\n` +
+                `**After:** ${String(
+                    newMessage.content || 'Unavailable'
+                ).slice(0, 450)}`
+        });
+
+    } catch (error) {
+        console.error(
+            'Message edit audit error:',
+            error
+        );
+    }
+});
+
+// ==========================================
+// 3. MEMBER BANNED
+// ==========================================
+
+client.on('guildBanAdd', async banInfo => {
+    try {
+        const guild = banInfo.guild;
+        const user = banInfo.user;
+
+        const entry = await getRecentAuditEntry(
+            guild,
+            AuditLogEvent.MemberBanAdd,
+            user.id
+        );
+
+        const executor = await auditExecutor(entry);
+
+        await sendAudit({
+            action: '🔨 Member Banned',
+            userId: user.id,
+            username: user.username,
+            executorId: executor.id,
+            executorUsername: executor.username,
+            targetId: user.id,
+            targetName: user.username,
+            reason:
+                entry?.reason ||
+                'No reason provided'
+        });
+
+    } catch (error) {
+        console.error(
+            'Ban audit error:',
+            error
+        );
+    }
+});
+
+// ==========================================
+// 4. MEMBER KICKED
+// ==========================================
+
+client.on('guildMemberRemove', async member => {
+    try {
+        const guild = member.guild;
+
+        const entry = await getRecentAuditEntry(
+            guild,
+            AuditLogEvent.MemberKick,
+            member.id
+        );
+
+        if (!entry) {
+            // Normal leave — handled below as member left.
+            await sendAudit({
+                action: '👤 Member Left',
+                userId: member.id,
+                username: member.user?.username || 'Unknown',
+                targetId: member.id,
+                targetName:
+                    member.user?.username || 'Unknown',
+                details: 'Member left the server.'
+            });
+
+            return;
+        }
+
+        const executor = await auditExecutor(entry);
+
+        await sendAudit({
+            action: '👢 Member Kicked',
+            userId: member.id,
+            username: member.user?.username || 'Unknown',
+            executorId: executor.id,
+            executorUsername: executor.username,
+            targetId: member.id,
+            targetName:
+                member.user?.username || 'Unknown',
+            reason:
+                entry.reason ||
+                'No reason provided'
+        });
+
+    } catch (error) {
+        console.error(
+            'Member remove audit error:',
+            error
+        );
+    }
+});
+
+// ==========================================
+// 5 / 6. TIMEOUT / TIMEOUT REMOVED
+// ==========================================
+
+client.on('guildMemberUpdate', async (oldMember, newMember) => {
+    try {
+        const oldTimeout =
+            oldMember.communicationDisabledUntilTimestamp;
+
+        const newTimeout =
+            newMember.communicationDisabledUntilTimestamp;
+
+        // ------------------------------------------
+        // TIMEOUT ADDED
+        // ------------------------------------------
+
+        if (
+            !oldTimeout &&
+            newTimeout
+        ) {
+            const entry = await getRecentAuditEntry(
+                newMember.guild,
+                AuditLogEvent.MemberUpdate,
+                newMember.id
+            );
+
+            const executor = await auditExecutor(entry);
+
+            await sendAudit({
+                action: '⏱️ Member Timed Out',
+                userId: newMember.id,
+                username: newMember.user.username,
+                executorId: executor.id,
+                executorUsername: executor.username,
+                targetId: newMember.id,
+                targetName: newMember.user.username,
+                details:
+                    `**Until:** <t:${Math.floor(
+                        newTimeout / 1000
+                    )}:F>`
+            });
+
+            return;
+        }
+
+        // ------------------------------------------
+        // TIMEOUT REMOVED
+        // ------------------------------------------
+
+        if (
+            oldTimeout &&
+            !newTimeout
+        ) {
+            const entry = await getRecentAuditEntry(
+                newMember.guild,
+                AuditLogEvent.MemberUpdate,
+                newMember.id
+            );
+
+            const executor = await auditExecutor(entry);
+
+            await sendAudit({
+                action: '🔓 Timeout Removed',
+                userId: newMember.id,
+                username: newMember.user.username,
+                executorId: executor.id,
+                executorUsername: executor.username,
+                targetId: newMember.id,
+                targetName: newMember.user.username,
+                details:
+                    'The member timeout was removed.'
+            });
+
+            return;
+        }
+
+        // ------------------------------------------
+        // 15. MEMBER ROLE ADDED / REMOVED
+        // ------------------------------------------
+
+        const oldRoles = new Set(
+            oldMember.roles.cache.keys()
+        );
+
+        const newRoles = new Set(
+            newMember.roles.cache.keys()
+        );
+
+        const addedRoleIds =
+            [...newRoles].filter(
+                id => !oldRoles.has(id)
+            );
+
+        const removedRoleIds =
+            [...oldRoles].filter(
+                id => !newRoles.has(id)
+            );
+
+        if (
+            addedRoleIds.length ||
+            removedRoleIds.length
+        ) {
+            const entry = await getRecentAuditEntry(
+                newMember.guild,
+                AuditLogEvent.MemberRoleUpdate,
+                newMember.id
+            );
+
+            const executor = await auditExecutor(entry);
+
+            for (const roleId of addedRoleIds) {
+                const role =
+                    newMember.guild.roles.cache.get(
+                        roleId
+                    );
+
+                if (!role) continue;
+
+                await sendAudit({
+                    action: '🏷️ Role Added',
+                    userId: newMember.id,
+                    username: newMember.user.username,
+                    executorId: executor.id,
+                    executorUsername: executor.username,
+                    targetId: role.id,
+                    targetName: role.name,
+                    details:
+                        `**Role:** <@&${role.id}>`
+                });
+            }
+
+            for (const roleId of removedRoleIds) {
+                const role =
+                    oldMember.guild.roles.cache.get(
+                        roleId
+                    );
+
+                if (!role) continue;
+
+                await sendAudit({
+                    action: '🏷️ Role Removed',
+                    userId: newMember.id,
+                    username: newMember.user.username,
+                    executorId: executor.id,
+                    executorUsername: executor.username,
+                    targetId: role.id,
+                    targetName: role.name,
+                    details:
+                        `**Role:** \`${role.name}\``
+                });
+            }
+        }
+
+    } catch (error) {
+        console.error(
+            'Member update audit error:',
+            error
+        );
+    }
+});
+
+// ==========================================
+// 7. CHANNEL LOCKED / UNLOCKED
+// ==========================================
+
+client.on('channelUpdate', async (oldChannel, newChannel) => {
+    try {
+        if (!newChannel.guild) return;
+
+        const oldOverwrite =
+            oldChannel.permissionOverwrites.cache.get(
+                newChannel.guild.roles.everyone.id
+            );
+
+        const newOverwrite =
+            newChannel.permissionOverwrites.cache.get(
+                newChannel.guild.roles.everyone.id
+            );
+
+        const oldSend =
+            oldOverwrite?.deny.has(
+                PermissionsBitField.Flags.SendMessages
+            );
+
+        const newSend =
+            newOverwrite?.deny.has(
+                PermissionsBitField.Flags.SendMessages
+            );
+
+        if (
+            oldSend !== newSend &&
+            (oldSend || newSend)
+        ) {
+            const entry = await getRecentAuditEntry(
+                newChannel.guild,
+                AuditLogEvent.ChannelOverwriteUpdate,
+                newChannel.id
+            );
+
+            const executor = await auditExecutor(entry);
+
+            await sendAudit({
+                action: newSend
+                    ? '🔒 Channel Locked'
+                    : '🔓 Channel Unlocked',
+                executorId: executor.id,
+                executorUsername: executor.username,
+                channel: newChannel,
+                targetId: newChannel.id,
+                targetName: newChannel.name,
+                details:
+                    newSend
+                        ? 'Sending messages was disabled for @everyone.'
+                        : 'Sending messages was enabled for @everyone.'
+            });
+
+            return;
+        }
+
+        // ==========================================
+        // 10. CHANNEL UPDATED
+        // ==========================================
+
+        const changes = [];
+
+        if (oldChannel.name !== newChannel.name) {
+            changes.push(
+                `**Name:** \`${oldChannel.name}\` → \`${newChannel.name}\``
+            );
+        }
+
+        if (
+            'topic' in oldChannel &&
+            oldChannel.topic !== newChannel.topic
+        ) {
+            changes.push(
+                '**Topic:** Channel topic changed.'
+            );
+        }
+
+        if (
+            oldChannel.parentId !==
+            newChannel.parentId
+        ) {
+            changes.push(
+                '**Category:** Channel category changed.'
+            );
+        }
+
+        if (
+            oldChannel.position !==
+            newChannel.position
+        ) {
+            changes.push(
+                '**Position:** Channel position changed.'
+            );
+        }
+
+        if (!changes.length) {
+            return;
+        }
+
+        const entry = await getRecentAuditEntry(
+            newChannel.guild,
+            AuditLogEvent.ChannelUpdate,
+            newChannel.id
+        );
+
+        const executor = await auditExecutor(entry);
+
+        await sendAudit({
+            action: '✏️ Channel Updated',
+            executorId: executor.id,
+            executorUsername: executor.username,
+            channel: newChannel,
+            targetId: newChannel.id,
+            targetName: newChannel.name,
+            details: changes.join('\n')
+        });
+
+    } catch (error) {
+        console.error(
+            'Channel update audit error:',
+            error
+        );
+    }
+});
+
+// ==========================================
+// 8. CHANNEL CREATED
+// ==========================================
+
+client.on('channelCreate', async channel => {
+    try {
+        if (!channel.guild) return;
+
+        const entry = await getRecentAuditEntry(
+            channel.guild,
+            AuditLogEvent.ChannelCreate,
+            channel.id
+        );
+
+        const executor = await auditExecutor(entry);
+
+        await sendAudit({
+            action: '➕ Channel Created',
+            executorId: executor.id,
+            executorUsername: executor.username,
+            channel,
+            targetId: channel.id,
+            targetName: channel.name,
+            details:
+                `**Type:** ${channel.type}`
+        });
+
+    } catch (error) {
+        console.error(
+            'Channel create audit error:',
+            error
+        );
+    }
+});
+
+// ==========================================
+// 9. CHANNEL DELETED
+// ==========================================
+
+client.on('channelDelete', async channel => {
+    try {
+        if (!channel.guild) return;
+
+        const entry = await getRecentAuditEntry(
+            channel.guild,
+            AuditLogEvent.ChannelDelete,
+            channel.id
+        );
+
+        const executor = await auditExecutor(entry);
+
+        await sendAudit({
+            action: '🗑️ Channel Deleted',
+            executorId: executor.id,
+            executorUsername: executor.username,
+            targetId: channel.id,
+            targetName: channel.name,
+            details:
+                `**Channel ID:** \`${channel.id}\``
+        });
+
+    } catch (error) {
+        console.error(
+            'Channel delete audit error:',
+            error
+        );
+    }
+});
+
+// ==========================================
+// 11. ROLE CREATED
+// ==========================================
+
+client.on('roleCreate', async role => {
+    try {
+        const entry = await getRecentAuditEntry(
+            role.guild,
+            AuditLogEvent.RoleCreate,
+            role.id
+        );
+
+        const executor = await auditExecutor(entry);
+
+        await sendAudit({
+            action: '➕ Role Created',
+            executorId: executor.id,
+            executorUsername: executor.username,
+            targetId: role.id,
+            targetName: role.name,
+            details:
+                `**Role:** <@&${role.id}>\n` +
+                `**Role ID:** \`${role.id}\``
+        });
+
+    } catch (error) {
+        console.error(
+            'Role create audit error:',
+            error
+        );
+    }
+});
+
+// ==========================================
+// 12. ROLE DELETED
+// ==========================================
+
+client.on('roleDelete', async role => {
+    try {
+        const entry = await getRecentAuditEntry(
+            role.guild,
+            AuditLogEvent.RoleDelete,
+            role.id
+        );
+
+        const executor = await auditExecutor(entry);
+
+        await sendAudit({
+            action: '🗑️ Role Deleted',
+            executorId: executor.id,
+            executorUsername: executor.username,
+            targetId: role.id,
+            targetName: role.name,
+            details:
+                `**Role ID:** \`${role.id}\``
+        });
+
+    } catch (error) {
+        console.error(
+            'Role delete audit error:',
+            error
+        );
+    }
+});
+
+// ==========================================
+// 13. ROLE UPDATED
+// ==========================================
+
+client.on('roleUpdate', async (oldRole, newRole) => {
+    try {
+        const changes = [];
+
+        if (oldRole.name !== newRole.name) {
+            changes.push(
+                `**Name:** \`${oldRole.name}\` → \`${newRole.name}\``
+            );
+        }
+
+        if (
+            oldRole.color !==
+            newRole.color
+        ) {
+            changes.push(
+                '**Color:** Role color changed.'
+            );
+        }
+
+        if (
+            oldRole.hoist !==
+            newRole.hoist
+        ) {
+            changes.push(
+                '**Hoisted:** Hoist setting changed.'
+            );
+        }
+
+        if (
+            oldRole.mentionable !==
+            newRole.mentionable
+        ) {
+            changes.push(
+                '**Mentionable:** Mentionable setting changed.'
+            );
+        }
+
+        if (
+            oldRole.permissions.bitfield !==
+            newRole.permissions.bitfield
+        ) {
+            changes.push(
+                '**Permissions:** Role permissions changed.'
+            );
+        }
+
+        if (!changes.length) {
+            return;
+        }
+
+        const entry = await getRecentAuditEntry(
+            newRole.guild,
+            AuditLogEvent.RoleUpdate,
+            newRole.id
+        );
+
+        const executor = await auditExecutor(entry);
+
+        await sendAudit({
+            action: '✏️ Role Updated',
+            executorId: executor.id,
+            executorUsername: executor.username,
+            targetId: newRole.id,
+            targetName: newRole.name,
+            details: changes.join('\n')
+        });
+
+    } catch (error) {
+        console.error(
+            'Role update audit error:',
+            error
+        );
+    }
+});
+
+// ==========================================
+// 14. MEMBER JOINED
+// ==========================================
+
+client.on('guildMemberAdd', async member => {
+    try {
+        await sendAudit({
+            action: '👤 Member Joined',
+            userId: member.id,
+            username: member.user.username,
+            targetId: member.id,
+            targetName: member.user.username,
+            details:
+                `**Account Created:** <t:${Math.floor(
+                    member.user.createdTimestamp / 1000
+                )}:F>`
+        });
+
+    } catch (error) {
+        console.error(
+            'Member join audit error:',
+            error
+        );
+    }
+});
+
+// ==========================================
 // INTERACTIONS
 // ==========================================
 
 client.on(
     'interactionCreate',
     async interaction => {
-
         try {
 
             // ==========================================
@@ -163,7 +915,6 @@ client.on(
             // ==========================================
 
             if (interaction.isAutocomplete()) {
-
                 if (
                     warn.autocomplete &&
                     (
@@ -172,17 +923,11 @@ client.on(
                         interaction.commandName === 'viewwarns'
                     )
                 ) {
-                    await warn.autocomplete(
-                        interaction
-                    );
+                    await warn.autocomplete(interaction);
                 }
 
                 return;
             }
-
-            // ==========================================
-            // ONLY HANDLE SLASH COMMANDS
-            // ==========================================
 
             if (!interaction.isChatInputCommand()) {
                 return;
@@ -196,7 +941,6 @@ client.on(
             // ==========================================
 
             if (COMMAND_RANKS[commandName]) {
-
                 if (!interaction.guild) {
                     return interaction.reply({
                         content:
@@ -225,7 +969,7 @@ client.on(
             }
 
             // ==========================================
-            // PROFILE
+            // COMMAND ROUTING
             // ==========================================
 
             if (commandName === 'profile') {
@@ -233,27 +977,15 @@ client.on(
                 return;
             }
 
-            // ==========================================
-            // MARKS
-            // ==========================================
-
             if (commandName === 'marks') {
                 await marks.execute(interaction);
                 return;
             }
 
-            // ==========================================
-            // PURGE
-            // ==========================================
-
             if (commandName === 'purge') {
                 await purge.execute(interaction);
                 return;
             }
-
-            // ==========================================
-            // WARNINGS
-            // ==========================================
 
             if (
                 commandName === 'warn' ||
@@ -264,10 +996,6 @@ client.on(
                 return;
             }
 
-            // ==========================================
-            // BAN
-            // ==========================================
-
             if (
                 commandName === 'ban' ||
                 commandName === 'unban'
@@ -276,18 +1004,10 @@ client.on(
                 return;
             }
 
-            // ==========================================
-            // KICK
-            // ==========================================
-
             if (commandName === 'kick') {
                 await kick.execute(interaction);
                 return;
             }
-
-            // ==========================================
-            // TIMEOUT
-            // ==========================================
 
             if (
                 commandName === 'timeout' ||
@@ -297,10 +1017,6 @@ client.on(
                 return;
             }
 
-            // ==========================================
-            // LOCK
-            // ==========================================
-
             if (
                 commandName === 'lock' ||
                 commandName === 'unlock'
@@ -309,45 +1025,25 @@ client.on(
                 return;
             }
 
-            // ==========================================
-            // HISTORY
-            // ==========================================
-
             if (commandName === 'history') {
                 await history.execute(interaction);
                 return;
             }
-
-            // ==========================================
-            // MODLOGS
-            // ==========================================
 
             if (commandName === 'modlogs') {
                 await modlogs.execute(interaction);
                 return;
             }
 
-            // ==========================================
-            // CASES
-            // ==========================================
-
             if (commandName === 'cases') {
                 await cases.execute(interaction);
                 return;
             }
 
-            // ==========================================
-            // STAFF HISTORY
-            // ==========================================
-
             if (commandName === 'staffhistory') {
                 await staffhistory.execute(interaction);
                 return;
             }
-
-            // ==========================================
-            // NOTES / ADDNOTE / REMOVENOTE
-            // ==========================================
 
             if (
                 commandName === 'notes' ||
@@ -359,14 +1055,12 @@ client.on(
             }
 
         } catch (error) {
-
             console.error(
                 'Command error:',
                 error
             );
 
             try {
-
                 if (
                     interaction.replied ||
                     interaction.deferred
@@ -383,7 +1077,6 @@ client.on(
                         flags: MessageFlags.Ephemeral
                     });
                 }
-
             } catch {}
         }
     }
@@ -395,9 +1088,7 @@ client.on(
 
 client.login(TOKEN)
     .then(() => {
-        console.log(
-            'Login successful.'
-        );
+        console.log('Login successful.');
     })
     .catch(error => {
         console.error(
