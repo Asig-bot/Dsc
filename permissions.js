@@ -18,6 +18,7 @@ const COMMAND_RANKS = {
     purge: 'Moderators',
     lock: 'Moderators',
     unlock: 'Moderators',
+    inactivity: 'Moderators',
 
     // Administrators+
     marks: 'Administrators',
@@ -72,23 +73,18 @@ function canModerateTarget(moderator, target) {
     const moderatorRank = getMemberRank(moderator);
     const targetRank = getMemberRank(target);
 
-    // Founder can do absolutely everything,
-    // including acting on themselves and other Founders.
     if (moderatorRank === RANKS.indexOf('Founder')) {
         return true;
     }
 
-    // Target is not staff.
     if (targetRank === -1) {
         return true;
     }
 
-    // Moderator is not recognized staff.
     if (moderatorRank === -1) {
         return false;
     }
 
-    // Staff can only act on staff below their own rank.
     return moderatorRank > targetRank;
 }
 
