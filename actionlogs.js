@@ -7,27 +7,55 @@ const LOG_CHANNEL_ID =
 
 if (!LOG_CHANNEL_ID) {
     console.warn(
-        '⚠️ LOG_CHANNEL_ID environment variable is missing.'
+        'LOG_CHANNEL_ID environment variable is missing.'
     );
 }
 
+// ==========================================
+// SERVER AUDIT LOG
+// ==========================================
+
 async function sendServerAuditLog({
     client,
+
     action,
+
     userId = null,
     username = null,
+
     executorId = null,
     executorUsername = null,
+
     channel = null,
+    channelName = null,
+    channelId = null,
+
     targetId = null,
     targetName = null,
-    reason = 'No reason provided',
-    details = null
+
+    roleId = null,
+    roleName = null,
+
+    messageId = null,
+    messageContent = null,
+
+    before = null,
+    after = null,
+
+    reason = null,
+    details = null,
+
+    changes = null,
+    type = null
 }) {
     try {
+        // ==========================================
+        // VALIDATION
+        // ==========================================
+
         if (!client) {
             console.error(
-                'Server audit log error: Discord client is missing.'
+                'Server audit log error: client is missing.'
             );
             return;
         }
@@ -39,6 +67,10 @@ async function sendServerAuditLog({
             return;
         }
 
+        // ==========================================
+        // FETCH LOG CHANNEL
+        // ==========================================
+
         const logChannel =
             await client.channels.fetch(
                 LOG_CHANNEL_ID
@@ -46,7 +78,7 @@ async function sendServerAuditLog({
 
         if (!logChannel) {
             console.error(
-                'Action log channel not found.'
+                'Server audit log channel not found.'
             );
             return;
         }
@@ -56,10 +88,14 @@ async function sendServerAuditLog({
             !logChannel.isTextBased()
         ) {
             console.error(
-                'Action log channel is not a text-based channel.'
+                'Server audit log channel is not text based.'
             );
             return;
         }
+
+        // ==========================================
+        // EMBED
+        // ==========================================
 
         const embed =
             new EmbedBuilder()
@@ -67,7 +103,7 @@ async function sendServerAuditLog({
                 .setTitle('Server Audit')
                 .setDescription(
                     `**${String(
-                        action || 'UNKNOWN ACTION'
+                        action || 'Unknown Action'
                     ).toUpperCase()}**`
                 );
 
@@ -95,13 +131,138 @@ async function sendServerAuditLog({
         }
 
         // ==========================================
-        // TARGET
+        // CHANNEL
         // ==========================================
 
-        if (
-            targetId ||
-            targetName
-        ) {
+        const resolvedChannelId =
+            channelId ||
+            channel?.id ||
+            null;
+
+        const resolvedChannelName =
+            channelName ||
+            channel?.name ||
+            null;
+
+        if (resolvedChannelId) {
+            embed.addFields({
+                name: 'Channel',
+                value:
+                    `<#${resolvedChannelId}>\n` +
+                    `\`${resolvedChannelId}\``,
+                inline: false
+            });
+        } else if (resolvedChannelName) {
+            embed.addFields({
+                name: 'Channel',
+                value:
+                    `\`${String(
+                        resolvedChannelName
+                    ).slice(0, 100)}\``,
+                inline: false
+            });
+        }
+
+        // ==========================================
+        // MESSAGE ID
+        // ==========================================
+
+        if (messageId) {
+            embed.addFields({
+                name: 'Message ID',
+                value:
+                    `\`${messageId}\``,
+                inline: false
+            });
+        }
+
+        // ==========================================
+        // MESSAGE CONTENT
+        // ==========================================
+
+        if (messageContent !== null) {
+            embed.addFields({
+                name: 'Content',
+                value:
+                    `> ${String(
+                        messageContent ||
+                        'Message content unavailable'
+                    ).slice(0, 1000)}`,
+                inline: false
+            });
+        }
+
+        // ==========================================
+        // BEFORE
+        // ==========================================
+
+        if (before !== null) {
+            embed.addFields({
+                name: 'Before',
+                value:
+                    `> ${String(
+                        before || 'Empty'
+                    ).slice(0, 1000)}`,
+                inline: false
+            });
+        }
+
+        // ==========================================
+        // AFTER
+        // ==========================================
+
+        if (after !== null) {
+            embed.addFields({
+                name: 'After',
+                value:
+                    `> ${String(
+                        after || 'Empty'
+                    ).slice(0, 1000)}`,
+                inline: false
+            });
+        }
+
+        // ==========================================
+        // ROLE
+        // ==========================================
+
+        if (roleId || roleName) {
+            let roleValue = '';
+
+            if (roleId) {
+                roleValue +=
+                    `<@&${roleId}>\n`;
+            }
+
+            roleValue +=
+                `\`${String(
+                    roleName || 'Unknown'
+                ).slice(0, 100)}\``;
+
+            if (roleId) {
+                roleValue +=
+                    `\n\`${roleId}\``;
+            }
+
+            embed.addFields({
+                name: 'Role',
+                value: roleValue,
+                inline: false
+            });
+        }
+
+        // ==========================================
+        // TARGET
+        // ==========================================
+        //
+        // IMPORTANT:
+        // Target is ONLY shown when index.js
+        // explicitly supplies targetId/targetName.
+        //
+        // Nothing automatically becomes a target.
+        // ==========================================
+
+        if (targetId || targetName) {
             embed.addFields({
                 name: 'Target',
                 value:
@@ -139,15 +300,16 @@ async function sendServerAuditLog({
         }
 
         // ==========================================
-        // CHANNEL
+        // TYPE
         // ==========================================
 
-        if (channel) {
+        if (type !== null) {
             embed.addFields({
-                name: 'Channel',
+                name: 'Type',
                 value:
-                    `<#${channel.id}>\n` +
-                    `\`${channel.id}\``,
+                    `\`${String(
+                        type
+                    ).slice(0, 100)}\``,
                 inline: false
             });
         }
@@ -155,15 +317,46 @@ async function sendServerAuditLog({
         // ==========================================
         // REASON
         // ==========================================
+        //
+        // Only appears when index.js supplies one.
+        // ==========================================
 
-        embed.addFields({
-            name: 'Reason',
-            value:
-                `> ${String(
-                    reason || 'No reason provided'
-                ).slice(0, 1000)}`,
-            inline: false
-        });
+        if (
+            reason !== null &&
+            String(reason).trim()
+        ) {
+            embed.addFields({
+                name: 'Reason',
+                value:
+                    `> ${String(
+                        reason
+                    ).slice(0, 1000)}`,
+                inline: false
+            });
+        }
+
+        // ==========================================
+        // CHANGES
+        // ==========================================
+
+        if (changes) {
+            const changeText =
+                Array.isArray(changes)
+                    ? changes.join('\n')
+                    : String(changes);
+
+            if (changeText.trim()) {
+                embed.addFields({
+                    name: 'Changes',
+                    value:
+                        changeText.slice(
+                            0,
+                            1000
+                        ),
+                    inline: false
+                });
+            }
+        }
 
         // ==========================================
         // DETAILS
@@ -173,7 +366,9 @@ async function sendServerAuditLog({
             embed.addFields({
                 name: 'Details',
                 value:
-                    String(details).slice(0, 1000),
+                    String(
+                        details
+                    ).slice(0, 1000),
                 inline: false
             });
         }
@@ -207,16 +402,6 @@ async function sendServerAuditLog({
 // ==========================================
 // EXPORT
 // ==========================================
-//
-// IMPORTANT:
-// index.js uses:
-//
-// const {
-//     sendServerAuditLog
-// } = require('./actionlogs.js');
-//
-// Therefore this MUST be exported.
-//
 
 module.exports = {
     sendServerAuditLog
