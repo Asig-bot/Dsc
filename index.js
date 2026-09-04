@@ -37,20 +37,10 @@ const TOKEN = process.env.TOKEN;
 const CLIENT_ID = '1544390003323314206';
 const GUILD_ID = '1534633414227919090';
 
-process.on('unhandledRejection', error => {
-    console.error('[UNHANDLED REJECTION]', error);
-});
-
-process.on('uncaughtException', error => {
-    console.error('[UNCAUGHT EXCEPTION]', error);
-});
-
 if (!TOKEN) {
-    console.error('[STARTUP ERROR] TOKEN environment variable is missing.');
+    console.error('TOKEN environment variable is missing.');
     process.exit(1);
 }
-
-console.log('[STARTUP] Main file loaded successfully.');
 
 const client = new Client({
     intents: [
@@ -74,6 +64,29 @@ function commandJSON(data) {
         'Invalid command data.'
     );
 }
+
+const commands = [
+    commandJSON(profile.data),
+    commandJSON(marks.data),
+    commandJSON(purge.data),
+
+    ...commandJSON(warn.data),
+    ...commandJSON(ban.data),
+
+    commandJSON(kick.data),
+
+    ...commandJSON(timeout.data),
+    ...commandJSON(lock.data),
+
+    commandJSON(history.data),
+    commandJSON(modlogs.data),
+    commandJSON(cases.data),
+    commandJSON(staffhistory.data),
+
+    ...commandJSON(notes.data),
+
+    commandJSON(inactivity.data)
+];
 
 const rest = new REST({
     version: '10'
@@ -157,36 +170,13 @@ READY
 client.once(
     'clientReady',
     async () => {
-        console.log(`[READY] Bot is online as ${client.user.tag}`);
-        console.log(`[READY] Bot ID: ${client.user.id}`);
-        console.log(`[READY] Servers: ${client.guilds.cache.size}`);
+        console.log(
+            `Bot is online as ${client.user.tag}`
+        );
 
         try {
-            const commands = [
-                commandJSON(profile.data),
-                commandJSON(marks.data),
-                commandJSON(purge.data),
-
-                ...commandJSON(warn.data),
-                ...commandJSON(ban.data),
-
-                commandJSON(kick.data),
-
-                ...commandJSON(timeout.data),
-                ...commandJSON(lock.data),
-
-                commandJSON(history.data),
-                commandJSON(modlogs.data),
-                commandJSON(cases.data),
-                commandJSON(staffhistory.data),
-
-                ...commandJSON(notes.data),
-
-                commandJSON(inactivity.data)
-            ];
-
             console.log(
-                `[COMMANDS] Registering ${commands.length} commands...`
+                'Registering commands...'
             );
 
             await rest.put(
@@ -200,20 +190,12 @@ client.once(
             );
 
             console.log(
-                `[COMMANDS] Successfully registered ${commands.length} commands.`
+                `Commands registered: ${commands.length}`
             );
         } catch (error) {
             console.error(
-                '[COMMANDS ERROR] Command registration failed:',
+                'Command registration error:',
                 error
-            );
-
-            console.error(
-                error?.stack || error
-            );
-
-            console.log(
-                '[BOT] The bot is still online; fix the command/module error above.'
             );
         }
     }
@@ -1135,6 +1117,7 @@ client.on(
         }
     }
 );
+
 /*
 ==================================================
 INTERACTIONS
@@ -1165,33 +1148,39 @@ client.on(
                 if (isInactivityInteraction) {
 
                     /*
-                    IMPORTANT:
-                    The inactivity module handles buttons,
-                    select menus and modals itself.
-
-                    This prevents the duration picker from
-                    timing out.
+                    ==========================================
+                    INACTIVITY DURATION DROPDOWN
+                    ==========================================
                     */
 
                     if (
-                        typeof inactivity.handleInteraction ===
-                        'function'
+                        interaction.isStringSelectMenu() &&
+                        typeof inactivity.handleDurationSelect ===
+                            'function'
                     ) {
-                        await inactivity.handleInteraction(
-                            interaction,
-                            hasCommandPermission,
-                            sendAudit
+                        await inactivity.handleDurationSelect(
+                            interaction
                         );
-                    } else if (
+
+                        return;
+                    }
+
+                    /*
+                    ==========================================
+                    INACTIVITY ACCEPT / DENY BUTTONS
+                    ==========================================
+                    */
+
+                    if (
                         interaction.isButton() &&
                         typeof inactivity.handleButton ===
-                        'function'
+                            'function'
                     ) {
                         await inactivity.handleButton(
-                            interaction,
-                            hasCommandPermission,
-                            sendAudit
+                            interaction
                         );
+
+                        return;
                     }
 
                     return;
@@ -1467,22 +1456,15 @@ LOGIN
 ==================================================
 */
 
-console.log(
-    '[LOGIN] Attempting to connect to Discord...'
-);
-
 client.login(TOKEN)
     .then(() => {
         console.log(
-            '[LOGIN] Login request accepted. Waiting for READY event...'
+            'Login successful.'
         );
     })
     .catch(error => {
         console.error(
-            '[LOGIN ERROR] Failed to connect to Discord:'
-        );
-
-        console.error(
-            error?.stack || error
+            'Login error:',
+            error
         );
     });
