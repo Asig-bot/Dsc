@@ -1,3 +1,6 @@
+const fs = require('fs');
+const path = require('path');
+
 const {
     SlashCommandBuilder,
     EmbedBuilder,
@@ -12,43 +15,169 @@ const INACTIVITY_CHANNEL_ID = '1545029046373453885';
 const HIATUS_ROLE_NAME = '[-] Hiatus Notice';
 const MAX_INACTIVITY_DAYS = 20;
 
-const data = new SlashCommandBuilder()
-    .setName('inactivity')
-    .setDescription('Request an inactivity notice.')
-    .addStringOption(option =>
-        option
-            .setName('reason')
-            .setDescription('Reason for your inactivity.')
-            .setRequired(true)
-            .setMaxLength(1000)
+const DATA_FILE =
+    path.join(
+        __dirname,
+        'inactivity_data.json'
     );
 
-const processingRequests = new Set();
+
+/*
+==================================================
+PERSISTENT DATA
+==================================================
+*/
+
+function loadData() {
+
+    try {
+
+        if (!fs.existsSync(DATA_FILE)) {
+            return {};
+        }
+
+        const raw =
+            fs.readFileSync(
+                DATA_FILE,
+                'utf8'
+            );
+
+        return JSON.parse(raw);
+
+    } catch (error) {
+
+        console.error(
+            'Could not load inactivity data:',
+            error
+        );
+
+        return {};
+
+    }
+}
+
+
+function saveData(data) {
+
+    try {
+
+        fs.writeFileSync(
+            DATA_FILE,
+            JSON.stringify(
+                data,
+                null,
+                4
+            )
+        );
+
+    } catch (error) {
+
+        console.error(
+            'Could not save inactivity data:',
+            error
+        );
+
+    }
+}
+
+
+const activeInactivities =
+    loadData();
+
+
+/*
+==================================================
+PROCESSING LOCK
+==================================================
+*/
+
+const processingRequests =
+    new Set();
+
+
+/*
+==================================================
+COMMAND
+==================================================
+*/
+
+const data =
+    new SlashCommandBuilder()
+        .setName('inactivity')
+        .setDescription(
+            'Request an inactivity notice.'
+        )
+        .addStringOption(option =>
+            option
+                .setName('reason')
+                .setDescription(
+                    'Reason for your inactivity.'
+                )
+                .setRequired(true)
+                .setMaxLength(1000)
+        );
+
+
+/*
+==================================================
+EXECUTE /INACTIVITY
+==================================================
+*/
 
 async function execute(interaction) {
+
     try {
+
         await interaction.deferReply({
-            flags: MessageFlags.Ephemeral
+            flags:
+                MessageFlags.Ephemeral
         });
 
+
         if (!interaction.guild) {
+
             return await interaction.editReply({
+
                 content:
                     'This command can only be used in a server.',
-                components: []
+
+                components:
+                    []
+
             });
+
         }
+
 
         const reason =
-            interaction.options.getString('reason');
+            interaction.options.getString(
+                'reason'
+            );
 
-        if (!reason || !reason.trim()) {
+
+        if (
+            !reason ||
+            !reason.trim()
+        ) {
+
             return await interaction.editReply({
+
                 content:
                     'You must provide a reason.',
-                components: []
+
+                components:
+                    []
+
             });
+
         }
+
+
+        /*
+        ==========================================
+        DURATION MENU
+        ==========================================
+        */
 
         const menu =
             new StringSelectMenuBuilder()
@@ -59,16 +188,20 @@ async function execute(interaction) {
                     'Select inactivity duration'
                 )
                 .addOptions(
+
                     Array.from(
                         {
                             length:
                                 MAX_INACTIVITY_DAYS
                         },
+
                         (_, index) => {
+
                             const days =
                                 index + 1;
 
                             return {
+
                                 label:
                                     `${days} day${days === 1 ? '' : 's'}`,
 
@@ -77,66 +210,118 @@ async function execute(interaction) {
 
                                 description:
                                     `Request ${days} day${days === 1 ? '' : 's'} of inactivity.`
+
                             };
+
                         }
+
                     )
+
                 );
+
 
         const row =
             new ActionRowBuilder()
-                .addComponents(menu);
+                .addComponents(
+                    menu
+                );
+
+
+        /*
+        ==========================================
+        STORE TEMPORARY REQUEST
+        ==========================================
+        */
 
         interaction.client.inactivityReasons ??=
             new Map();
 
+
         interaction.client.inactivityReasons.set(
+
             interaction.user.id,
+
             {
-                reason: reason.trim(),
-                createdAt: Date.now()
+
+                reason:
+                    reason.trim(),
+
+                createdAt:
+                    Date.now()
+
             }
+
         );
 
+
+        /*
+        ==========================================
+        SEND MENU
+        ==========================================
+        */
+
         await interaction.editReply({
+
             content:
                 'Select how long you will be inactive.',
-            components: [row]
+
+            components:
+                [row]
+
         });
 
     } catch (error) {
+
         console.error(
             'Inactivity command error:',
             error
         );
 
+
         try {
+
             if (
                 interaction.deferred ||
                 interaction.replied
             ) {
+
                 await interaction.editReply({
+
                     content:
                         'There was an error starting your inactivity request.',
-                    components: []
+
+                    components:
+                        []
+
                 });
+
             }
-        } catch (replyError) {
-            console.error(
-                'Inactivity error reply failed:',
-                replyError
-            );
-        }
+
+        } catch {}
+
     }
+
 }
 
+
+/*
+==================================================
+HANDLE DURATION SELECT
+==================================================
+*/
 
 async function handleDurationSelect(
     interaction
 ) {
+
     try {
-        if (!interaction.isStringSelectMenu()) {
+
+        if (
+            !interaction.isStringSelectMenu()
+        ) {
             return;
         }
+
 
         if (
             !interaction.customId.startsWith(
@@ -146,163 +331,318 @@ async function handleDurationSelect(
             return;
         }
 
+
         /*
-        IMPORTANT:
-        Acknowledge the dropdown immediately.
-        Do NOT wait for Discord API calls first.
+        ==========================================
+        GET USER ID
+        ==========================================
         */
-        await interaction.deferUpdate();
 
         const userId =
             interaction.customId.split(':')[1];
+
 
         if (
             interaction.user.id !==
             userId
         ) {
-            return await interaction.editReply({
+
+            await interaction.reply({
+
                 content:
                     'This inactivity selector belongs to another user.',
-                components: []
-            });
+
+                flags:
+                    MessageFlags.Ephemeral
+
+            }).catch(() => {});
+
+            return;
+
         }
 
+
+        /*
+        ==========================================
+        ACKNOWLEDGE IMMEDIATELY
+        ==========================================
+        */
+
+        try {
+
+            await interaction.deferUpdate();
+
+        } catch (error) {
+
+            if (
+                error?.code === 10062
+            ) {
+
+                console.warn(
+                    'Inactivity duration interaction expired.'
+                );
+
+                return;
+
+            }
+
+            throw error;
+
+        }
+
+
+        /*
+        ==========================================
+        GET DAYS
+        ==========================================
+        */
+
         const days =
-            Number(interaction.values?.[0]);
+            Number(
+                interaction.values?.[0]
+            );
+
 
         if (
             !Number.isInteger(days) ||
             days < 1 ||
             days > MAX_INACTIVITY_DAYS
         ) {
-            return await interaction.editReply({
+
+            await interaction.editReply({
+
                 content:
                     `The inactivity period must be between 1 and ${MAX_INACTIVITY_DAYS} days.`,
-                components: []
-            });
+
+                components:
+                    []
+
+            }).catch(() => {});
+
+            return;
+
         }
+
+
+        /*
+        ==========================================
+        GET STORED REQUEST
+        ==========================================
+        */
 
         interaction.client.inactivityReasons ??=
             new Map();
+
 
         const stored =
             interaction.client.inactivityReasons.get(
                 interaction.user.id
             );
 
+
         if (!stored) {
-            return await interaction.editReply({
+
+            await interaction.editReply({
+
                 content:
                     'Your inactivity request expired. Please run /inactivity again.',
-                components: []
-            });
+
+                components:
+                    []
+
+            }).catch(() => {});
+
+            return;
+
         }
+
+
+        /*
+        ==========================================
+        CHECK 10 MINUTE EXPIRATION
+        ==========================================
+        */
 
         if (
             Date.now() -
                 stored.createdAt >
             10 * 60 * 1000
         ) {
+
             interaction.client.inactivityReasons.delete(
                 interaction.user.id
             );
 
-            return await interaction.editReply({
+
+            await interaction.editReply({
+
                 content:
                     'Your inactivity request expired. Please run /inactivity again.',
-                components: []
-            });
+
+                components:
+                    []
+
+            }).catch(() => {});
+
+            return;
+
         }
 
+
         if (!interaction.guild) {
-            return await interaction.editReply({
+
+            await interaction.editReply({
+
                 content:
                     'This interaction can only be used in a server.',
-                components: []
-            });
+
+                components:
+                    []
+
+            }).catch(() => {});
+
+            return;
+
         }
+
+
+        /*
+        ==========================================
+        PROCESSING LOCK
+        ==========================================
+        */
 
         const requestKey =
             `${interaction.guild.id}:${interaction.user.id}`;
+
 
         if (
             processingRequests.has(
                 requestKey
             )
         ) {
-            return await interaction.editReply({
+
+            await interaction.editReply({
+
                 content:
                     'Your inactivity request is already being processed.',
-                components: []
-            });
+
+                components:
+                    []
+
+            }).catch(() => {});
+
+            return;
+
         }
+
 
         processingRequests.add(
             requestKey
         );
 
+
         try {
+
+            /*
+            ==========================================
+            FIND CHANNEL
+            ==========================================
+            */
+
             const requestChannel =
                 await interaction.guild.channels
                     .fetch(
                         INACTIVITY_CHANNEL_ID
                     )
-                    .catch(error => {
-                        console.error(
-                            'Could not fetch inactivity channel:',
-                            error
-                        );
+                    .catch(
+                        () => null
+                    );
 
-                        return null;
-                    });
 
             if (
                 !requestChannel ||
                 !requestChannel.isTextBased()
             ) {
-                return await interaction.editReply({
+
+                await interaction.editReply({
+
                     content:
                         'The inactivity request channel could not be found.',
-                    components: []
-                });
+
+                    components:
+                        []
+
+                }).catch(() => {});
+
+                return;
+
             }
+
+
+            /*
+            ==========================================
+            DATES
+            ==========================================
+            */
 
             const startDate =
                 new Date();
 
+
             const endDate =
                 new Date(
+
                     startDate.getTime() +
+
                     days *
                         24 *
                         60 *
                         60 *
                         1000
+
                 );
+
 
             const startTimestamp =
                 Math.floor(
                     startDate.getTime() /
-                        1000
+                    1000
                 );
+
 
             const endTimestamp =
                 Math.floor(
                     endDate.getTime() /
-                        1000
+                    1000
                 );
+
+
+            /*
+            ==========================================
+            EMBED
+            ==========================================
+            */
 
             const embed =
                 new EmbedBuilder()
-                    .setColor(0x355E3B)
+
+                    .setColor(
+                        0x355E3B
+                    )
+
                     .setTitle(
                         'Inactivity Request'
                     )
+
                     .setDescription(
                         `<@${interaction.user.id}> has requested an inactivity notice.`
                     )
+
                     .addFields(
+
                         {
+
                             name:
                                 'User',
 
@@ -313,9 +653,11 @@ async function handleDurationSelect(
 
                             inline:
                                 false
+
                         },
 
                         {
+
                             name:
                                 'Reason',
 
@@ -327,9 +669,11 @@ async function handleDurationSelect(
 
                             inline:
                                 false
+
                         },
 
                         {
+
                             name:
                                 'From',
 
@@ -338,9 +682,11 @@ async function handleDurationSelect(
 
                             inline:
                                 true
+
                         },
 
                         {
+
                             name:
                                 'Until',
 
@@ -349,9 +695,11 @@ async function handleDurationSelect(
 
                             inline:
                                 true
+
                         },
 
                         {
+
                             name:
                                 'Duration',
 
@@ -360,37 +708,58 @@ async function handleDurationSelect(
 
                             inline:
                                 true
+
                         }
+
                     )
+
                     .setFooter({
+
                         text:
                             'Inactivity Requests'
+
                     })
+
                     .setTimestamp();
+
+
+            /*
+            ==========================================
+            BUTTONS
+            ==========================================
+            */
 
             const acceptButton =
                 new ButtonBuilder()
+
                     .setCustomId(
                         `inactivity_accept:${interaction.user.id}:${startTimestamp}:${endTimestamp}`
                     )
+
                     .setLabel(
                         'Accept'
                     )
+
                     .setStyle(
                         ButtonStyle.Success
                     );
 
+
             const denyButton =
                 new ButtonBuilder()
+
                     .setCustomId(
                         `inactivity_deny:${interaction.user.id}:${startTimestamp}:${endTimestamp}`
                     )
+
                     .setLabel(
                         'Deny'
                     )
+
                     .setStyle(
                         ButtonStyle.Danger
                     );
+
 
             const row =
                 new ActionRowBuilder()
@@ -399,10 +768,30 @@ async function handleDurationSelect(
                         denyButton
                     );
 
-            await requestChannel.send({
-                embeds: [embed],
-                components: [row]
-            });
+
+            /*
+            ==========================================
+            SEND REQUEST
+            ==========================================
+            */
+
+            const requestMessage =
+                await requestChannel.send({
+
+                    embeds:
+                        [embed],
+
+                    components:
+                        [row]
+
+                });
+
+
+            /*
+            ==========================================
+            DELETE TEMPORARY REQUEST
+            ==========================================
+            */
 
             interaction.client
                 .inactivityReasons
@@ -410,52 +799,105 @@ async function handleDurationSelect(
                     interaction.user.id
                 );
 
+
+            /*
+            ==========================================
+            UPDATE USER
+            ==========================================
+            */
+
             await interaction.editReply({
+
                 content:
                     'Your inactivity request has been submitted for review.',
-                components: []
-            });
+
+                components:
+                    []
+
+            }).catch(() => {});
+
+
+            /*
+            ==========================================
+            SAVE REQUEST MESSAGE ID
+            ==========================================
+            */
+
+            /*
+            We save the message ID now so that,
+            after acceptance, the expiration system
+            has a record of the request.
+            */
+
+            activeInactivities[
+                `${interaction.guild.id}:${interaction.user.id}`
+            ] = {
+
+                guildId:
+                    interaction.guild.id,
+
+                userId:
+                    interaction.user.id,
+
+                days,
+
+                startTimestamp,
+
+                endTimestamp,
+
+                requestMessageId:
+                    requestMessage.id,
+
+                status:
+                    'pending'
+
+            };
+
+
+            saveData(
+                activeInactivities
+            );
+
 
         } finally {
+
             processingRequests.delete(
                 requestKey
             );
+
         }
 
+
     } catch (error) {
+
         console.error(
             'Inactivity duration error:',
             error
         );
 
-        try {
-            if (
-                interaction.deferred ||
-                interaction.replied
-            ) {
-                await interaction.editReply({
-                    content:
-                        'There was an error creating your inactivity request.',
-                    components: []
-                });
-            }
-        } catch (replyError) {
-            console.error(
-                'Duration error reply failed:',
-                replyError
-            );
-        }
     }
+
 }
 
+
+/*
+==================================================
+HANDLE ACCEPT / DENY
+==================================================
+*/
 
 async function handleButton(
     interaction
 ) {
+
     try {
-        if (!interaction.isButton()) {
+
+        if (
+            !interaction.isButton()
+        ) {
             return;
         }
+
 
         if (
             !interaction.customId.startsWith(
@@ -465,20 +907,26 @@ async function handleButton(
             return;
         }
 
+
         const parts =
             interaction.customId.split(':');
+
 
         const action =
             parts[0];
 
+
         const targetId =
             parts[1];
 
+
         const startTimestamp =
-            parts[2];
+            Number(parts[2]);
+
 
         const endTimestamp =
-            parts[3];
+            Number(parts[3]);
+
 
         if (
             action !==
@@ -489,78 +937,137 @@ async function handleButton(
             return;
         }
 
+
         if (!interaction.guild) {
             return;
         }
 
+
         /*
-        Acknowledge button immediately.
+        ==========================================
+        ACKNOWLEDGE IMMEDIATELY
+        ==========================================
         */
-        await interaction.deferUpdate();
+
+        try {
+
+            await interaction.deferUpdate();
+
+        } catch (error) {
+
+            if (
+                error?.code === 10062
+            ) {
+
+                console.warn(
+                    'Inactivity button interaction expired or was already acknowledged.'
+                );
+
+                return;
+
+            }
+
+            throw error;
+
+        }
+
+
+        /*
+        ==========================================
+        LOCK THIS REQUEST
+        ==========================================
+        */
 
         const requestKey =
             `${interaction.guild.id}:${interaction.message.id}`;
+
 
         if (
             processingRequests.has(
                 requestKey
             )
         ) {
-            return await interaction.editReply({
-                content:
-                    'This inactivity request is already being processed.',
-                components: []
-            });
+            return;
         }
+
 
         processingRequests.add(
             requestKey
         );
 
-        try {
-            const member =
-                await interaction.guild
-                    .members
-                    .fetch(targetId)
-                    .catch(() => null);
 
-            if (!member) {
-                return await interaction.editReply({
-                    content:
-                        'The requested member is no longer in the server.',
-                    components: []
-                });
-            }
+        try {
 
             /*
-            ==========================
+            ==========================================
+            FIND MEMBER
+            ==========================================
+            */
+
+            const member =
+                await interaction.guild.members
+                    .fetch(
+                        targetId
+                    )
+                    .catch(
+                        () => null
+                    );
+
+
+            if (!member) {
+
+                await interaction.message.edit({
+
+                    content:
+                        'The requested member is no longer in the server.',
+
+                    components:
+                        []
+
+                }).catch(() => {});
+
+                return;
+
+            }
+
+
+            /*
+            ==========================================
             DENY
-            ==========================
+            ==========================================
             */
 
             if (
                 action ===
                 'inactivity_deny'
             ) {
+
                 const originalEmbed =
                     interaction.message
                         .embeds[0];
 
+
                 const deniedEmbed =
                     originalEmbed
+
                         ? EmbedBuilder.from(
                               originalEmbed
                           )
+
                         : new EmbedBuilder()
-                              .setTitle(
-                                  'Inactivity Request'
-                              );
+                            .setTitle(
+                                'Inactivity Request'
+                            );
+
 
                 deniedEmbed
+
                     .setColor(
                         0x8B0000
                     )
+
                     .addFields({
+
                         name:
                             'Decision',
 
@@ -569,33 +1076,73 @@ async function handleButton(
 
                         inline:
                             false
+
                     })
+
                     .setFooter({
+
                         text:
                             'Inactivity Requests'
+
                     });
 
-                await interaction.editReply({
-                    embeds: [
-                        deniedEmbed
-                    ],
-                    components: []
+
+                await interaction.message.edit({
+
+                    embeds:
+                        [deniedEmbed],
+
+                    components:
+                        []
+
                 });
 
+
+                /*
+                ==========================================
+                SAVE DENIAL
+                ==========================================
+                */
+
+                const key =
+                    `${interaction.guild.id}:${targetId}`;
+
+
+                delete activeInactivities[key];
+
+                saveData(
+                    activeInactivities
+                );
+
+
+                /*
+                ==========================================
+                DM
+                ==========================================
+                */
+
                 try {
+
                     await member.send({
+
                         embeds: [
+
                             new EmbedBuilder()
+
                                 .setColor(
                                     0x8B0000
                                 )
+
                                 .setTitle(
                                     'Inactivity Request Denied'
                                 )
+
                                 .setDescription(
                                     `Your inactivity request in ${interaction.guild.name} has been denied.`
                                 )
+
                                 .addFields({
+
                                     name:
                                         'Denied By',
 
@@ -604,81 +1151,183 @@ async function handleButton(
 
                                     inline:
                                         false
+
                                 })
+
                                 .setTimestamp()
+
                         ]
+
                     });
+
                 } catch {}
 
+
                 return;
+
             }
 
+
             /*
-            ==========================
+            ==========================================
             ACCEPT
-            ==========================
+            ==========================================
             */
 
             const hiatusRole =
-                interaction.guild
-                    .roles
-                    .cache
-                    .find(
-                        role =>
-                            role.name ===
-                            HIATUS_ROLE_NAME
-                    );
+                interaction.guild.roles.cache.find(
+                    role =>
+                        role.name ===
+                        HIATUS_ROLE_NAME
+                );
+
 
             if (!hiatusRole) {
-                return await interaction.editReply({
+
+                await interaction.message.edit({
+
                     content:
                         `The role "${HIATUS_ROLE_NAME}" could not be found.`,
-                    components: []
-                });
+
+                    components:
+                        []
+
+                }).catch(() => {});
+
+                return;
+
             }
 
+
+            /*
+            ==========================================
+            BOT ROLE HIERARCHY
+            ==========================================
+            */
+
             const botMember =
-                interaction.guild
-                    .members
-                    .me;
+                interaction.guild.members.me;
+
 
             if (
                 !botMember ||
                 hiatusRole.position >=
-                    botMember.roles.highest
-                        .position
+                    botMember.roles.highest.position
             ) {
-                return await interaction.editReply({
+
+                await interaction.message.edit({
+
                     content:
                         `I cannot assign "${HIATUS_ROLE_NAME}" because it is above my highest role.`,
-                    components: []
-                });
+
+                    components:
+                        []
+
+                }).catch(() => {});
+
+                return;
+
             }
 
+
+            /*
+            ==========================================
+            ADD ROLE
+            ==========================================
+            */
+
             await member.roles.add(
+
                 hiatusRole,
+
                 `Inactivity request approved by ${interaction.user.username}`
+
             );
+
+
+            /*
+            ==========================================
+            SAVE ACTIVE INACTIVITY
+            ==========================================
+            */
+
+            const key =
+                `${interaction.guild.id}:${targetId}`;
+
+
+            activeInactivities[key] = {
+
+                guildId:
+                    interaction.guild.id,
+
+                userId:
+                    targetId,
+
+                days:
+                    Math.max(
+                        1,
+                        Math.round(
+                            (
+                                endTimestamp -
+                                startTimestamp
+                            ) /
+                            86400
+                        )
+                    ),
+
+                startTimestamp,
+
+                endTimestamp,
+
+                requestMessageId:
+                    interaction.message.id,
+
+                approvedBy:
+                    interaction.user.id,
+
+                status:
+                    'active'
+
+            };
+
+
+            saveData(
+                activeInactivities
+            );
+
+
+            /*
+            ==========================================
+            ACCEPTED EMBED
+            ==========================================
+            */
 
             const originalEmbed =
                 interaction.message
                     .embeds[0];
 
+
             const acceptedEmbed =
                 originalEmbed
+
                     ? EmbedBuilder.from(
                           originalEmbed
                       )
+
                     : new EmbedBuilder()
-                          .setTitle(
-                              'Inactivity Request'
-                          );
+                        .setTitle(
+                            'Inactivity Request'
+                        );
+
 
             acceptedEmbed
+
                 .setColor(
                     0x355E3B
                 )
+
                 .addFields({
+
                     name:
                         'Decision',
 
@@ -687,34 +1336,58 @@ async function handleButton(
 
                     inline:
                         false
+
                 })
+
                 .setFooter({
+
                     text:
                         'Inactivity Requests'
+
                 });
 
-            await interaction.editReply({
-                embeds: [
-                    acceptedEmbed
-                ],
-                components: []
+
+            await interaction.message.edit({
+
+                embeds:
+                    [acceptedEmbed],
+
+                components:
+                    []
+
             });
 
+
+            /*
+            ==========================================
+            DM USER
+            ==========================================
+            */
+
             try {
+
                 await member.send({
+
                     embeds: [
+
                         new EmbedBuilder()
+
                             .setColor(
                                 0x355E3B
                             )
+
                             .setTitle(
                                 'Inactivity Request Accepted'
                             )
+
                             .setDescription(
                                 `Your inactivity request in ${interaction.guild.name} has been accepted.`
                             )
+
                             .addFields(
+
                                 {
+
                                     name:
                                         'Approved By',
 
@@ -723,9 +1396,11 @@ async function handleButton(
 
                                     inline:
                                         false
+
                                 },
 
                                 {
+
                                     name:
                                         'Role',
 
@@ -734,9 +1409,11 @@ async function handleButton(
 
                                     inline:
                                         false
+
                                 },
 
                                 {
+
                                     name:
                                         'Until',
 
@@ -745,49 +1422,299 @@ async function handleButton(
 
                                     inline:
                                         false
+
                                 }
+
                             )
+
                             .setTimestamp()
+
                     ]
+
                 });
+
             } catch {}
 
+
         } finally {
+
             processingRequests.delete(
                 requestKey
             );
+
         }
 
+
     } catch (error) {
+
         console.error(
             'Inactivity button error:',
             error
         );
 
-        try {
-            if (
-                interaction.deferred ||
-                interaction.replied
-            ) {
-                await interaction.editReply({
-                    content:
-                        'There was an error processing this inactivity request.',
-                    components: []
-                });
-            }
-        } catch (replyError) {
-            console.error(
-                'Button error reply failed:',
-                replyError
-            );
-        }
     }
+
 }
 
 
+/*
+==================================================
+AUTOMATIC EXPIRATION
+==================================================
+*/
+
+async function checkExpiredInactivities(
+    client
+) {
+
+    const now =
+        Math.floor(
+            Date.now() / 1000
+        );
+
+
+    for (
+        const [key, record]
+        of Object.entries(
+            activeInactivities
+        )
+    ) {
+
+        if (
+            record.status !==
+            'active'
+        ) {
+            continue;
+        }
+
+
+        if (
+            record.endTimestamp >
+            now
+        ) {
+            continue;
+        }
+
+
+        try {
+
+            const guild =
+                await client.guilds
+                    .fetch(
+                        record.guildId
+                    )
+                    .catch(
+                        () => null
+                    );
+
+
+            if (!guild) {
+
+                delete activeInactivities[key];
+
+                saveData(
+                    activeInactivities
+                );
+
+                continue;
+
+            }
+
+
+            const member =
+                await guild.members
+                    .fetch(
+                        record.userId
+                    )
+                    .catch(
+                        () => null
+                    );
+
+
+            if (!member) {
+
+                delete activeInactivities[key];
+
+                saveData(
+                    activeInactivities
+                );
+
+                continue;
+
+            }
+
+
+            const hiatusRole =
+                guild.roles.cache.find(
+                    role =>
+                        role.name ===
+                        HIATUS_ROLE_NAME
+                );
+
+
+            if (
+                hiatusRole &&
+                member.roles.cache.has(
+                    hiatusRole.id
+                )
+            ) {
+
+                await member.roles.remove(
+
+                    hiatusRole,
+
+                    'Inactivity period expired'
+
+                ).catch(error => {
+
+                    console.error(
+                        `Could not remove inactivity role from ${record.userId}:`,
+                        error
+                    );
+
+                });
+
+            }
+
+
+            /*
+            ==========================================
+            DM EXPIRATION
+            ==========================================
+            */
+
+            try {
+
+                await member.send({
+
+                    embeds: [
+
+                        new EmbedBuilder()
+
+                            .setColor(
+                                0x355E3B
+                            )
+
+                            .setTitle(
+                                'Inactivity Period Ended'
+                            )
+
+                            .setDescription(
+                                `Your inactivity period in ${guild.name} has ended.`
+                            )
+
+                            .addFields({
+
+                                name:
+                                    'Role',
+
+                                value:
+                                    hiatusRole
+                                        ? `<@&${hiatusRole.id}>`
+                                        : HIATUS_ROLE_NAME,
+
+                                inline:
+                                    false
+
+                            })
+
+                            .setTimestamp()
+
+                    ]
+
+                });
+
+            } catch {}
+
+
+            /*
+            ==========================================
+            DELETE RECORD
+            ==========================================
+            */
+
+            delete activeInactivities[key];
+
+            saveData(
+                activeInactivities
+            );
+
+
+            console.log(
+                `Inactivity expired for ${record.userId} in ${guild.id}.`
+            );
+
+
+        } catch (error) {
+
+            console.error(
+                'Inactivity expiration error:',
+                error
+            );
+
+        }
+
+    }
+
+}
+
+
+/*
+==================================================
+START EXPIRATION CHECKER
+==================================================
+*/
+
+function startExpirationChecker(
+    client
+) {
+
+    /*
+    Check immediately when bot starts.
+    */
+
+    checkExpiredInactivities(
+        client
+    );
+
+
+    /*
+    Then check every minute.
+    */
+
+    setInterval(
+
+        () => {
+
+            checkExpiredInactivities(
+                client
+            );
+
+        },
+
+        60 * 1000
+
+    );
+
+}
+
+
+/*
+==================================================
+EXPORTS
+==================================================
+*/
+
 module.exports = {
+
     data,
+
     execute,
+
     handleDurationSelect,
-    handleButton
+
+    handleButton,
+
+    startExpirationChecker
+
 };
