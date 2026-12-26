@@ -6,7 +6,11 @@ const {
 } = require('discord.js');
 
 const { sendActionLog } = require('./actionlogs.js');
-const { hasCommandPermission, canModerateTarget } = require('./permissions.js');
+
+const {
+    hasCommandPermission,
+    canModerateTarget
+} = require('./permissions.js');
 
 module.exports = {
     data: [
@@ -53,10 +57,8 @@ module.exports = {
 
     async execute(interaction) {
         const command = interaction.commandName;
-
-        // =========================
-        // STAFF RANK PERMISSION
-        // =========================
+        const serverName = interaction.guild.name;
+        const footer = `${serverName} | Moderation System`;
 
         if (!hasCommandPermission(interaction.member, command)) {
             return interaction.reply({
@@ -65,119 +67,83 @@ module.exports = {
             });
         }
 
-        // Discord permission check
-        if (
-            !interaction.member.permissions.has(
-                PermissionFlagsBits.ModerateMembers
-            )
-        ) {
+        if (!interaction.member.permissions.has(PermissionFlagsBits.ModerateMembers)) {
             return interaction.reply({
-                content:
-                    '❌ I do not have permission to perform this action.',
+                content: '❌ I do not have permission to perform this action.',
                 flags: MessageFlags.Ephemeral
             });
         }
 
-        const target =
-            interaction.options.getUser('user');
+        const target = interaction.options.getUser('user');
+        const reason = interaction.options.getString('reason');
 
-        const reason =
-            interaction.options.getString('reason');
-
-        const member =
-            await interaction.guild.members
-                .fetch(target.id)
-                .catch(() => null);
+        const member = await interaction.guild.members
+            .fetch(target.id)
+            .catch(() => null);
 
         if (!member) {
             return interaction.reply({
-                content:
-                    '❌ That user is not in this server.',
+                content: '❌ That user is not in this server.',
                 flags: MessageFlags.Ephemeral
             });
         }
-
-        // =========================
-        // STAFF PROTECTION
-        // =========================
 
         if (!canModerateTarget(interaction.member, member)) {
             return interaction.reply({
-                content:
-                    '❌ You cannot take moderation action against a staff member of the same or higher rank.',
+                content: '❌ You cannot take moderation action against a staff member of the same or higher rank.',
                 flags: MessageFlags.Ephemeral
             });
         }
 
-        // =========================
         // TIMEOUT
-        // =========================
-
         if (command === 'timeout') {
-            const duration =
-                interaction.options.getInteger('duration');
+            const duration = interaction.options.getInteger('duration');
 
             if (member.communicationDisabledUntilTimestamp) {
                 return interaction.reply({
-                    content:
-                        '❌ That user is already timed out.',
+                    content: '❌ That user is already timed out.',
                     flags: MessageFlags.Ephemeral
                 });
             }
 
             if (!member.moderatable) {
                 return interaction.reply({
-                    content:
-                        '❌ I cannot timeout this user. Their highest role may be equal to or higher than mine.',
+                    content: '❌ I cannot timeout this user. Their highest role may be equal to or higher than mine.',
                     flags: MessageFlags.Ephemeral
                 });
             }
 
-            // DM before timeout
             try {
                 const dmEmbed = new EmbedBuilder()
                     .setColor(0xDAA520)
                     .setTitle('You Have Been Timed Out')
                     .setDescription(
-                        '**A moderation action has been taken against your account in Legacies.**'
+                        `**A moderation action has been taken against your account in ${serverName}.**`
                     )
                     .addFields(
                         {
                             name: 'Action',
-                            value: '**Timeout**',
-                            inline: false
+                            value: '**Timeout**'
                         },
                         {
                             name: 'Duration',
-                            value:
-                                `**${duration} minute${duration === 1 ? '' : 's'}**`,
-                            inline: false
+                            value: `**${duration} minute${duration === 1 ? '' : 's'}**`
                         },
                         {
                             name: 'Reason',
-                            value: `> ${reason}`,
-                            inline: false
+                            value: `> ${reason}`
                         },
                         {
                             name: 'Moderator',
-                            value:
-                                `<@${interaction.user.id}>\n` +
-                                `\`${interaction.user.username}\``,
-                            inline: false
+                            value: `<@${interaction.user.id}>\n\`${interaction.user.username}\``
                         }
                     )
-                    .setFooter({
-                        text: 'Moderation System'
-                    })
+                    .setFooter({ text: footer })
                     .setTimestamp();
 
-                await target.send({
-                    embeds: [dmEmbed]
-                });
+                await target.send({ embeds: [dmEmbed] });
             } catch {
-                console.log(
-                    `Could not DM ${target.username} before timeout.`
-                );
+                console.log(`Could not DM ${target.username} before timeout.`);
             }
 
             await member.timeout(
@@ -191,38 +157,25 @@ module.exports = {
                 .addFields(
                     {
                         name: 'User',
-                        value:
-                            `<@${target.id}>\n` +
-                            `\`${target.username}\``,
-                        inline: false
+                        value: `<@${target.id}>\n\`${target.username}\``
                     },
                     {
                         name: 'Duration',
-                        value:
-                            `**${duration} minute${duration === 1 ? '' : 's'}**`,
-                        inline: false
+                        value: `**${duration} minute${duration === 1 ? '' : 's'}**`
                     },
                     {
                         name: 'Reason',
-                        value: `> ${reason}`,
-                        inline: false
+                        value: `> ${reason}`
                     },
                     {
                         name: 'Moderator',
-                        value:
-                            `<@${interaction.user.id}>\n` +
-                            `\`${interaction.user.username}\``,
-                        inline: false
+                        value: `<@${interaction.user.id}>\n\`${interaction.user.username}\``
                     }
                 )
-                .setFooter({
-                    text: 'Moderation System'
-                })
+                .setFooter({ text: footer })
                 .setTimestamp();
 
-            await interaction.reply({
-                embeds: [embed]
-            });
+            await interaction.reply({ embeds: [embed] });
 
             await sendActionLog({
                 client: interaction.client,
@@ -231,73 +184,27 @@ module.exports = {
                 moderator: interaction.user,
                 reason,
                 channel: interaction.channel,
-                extra:
-                    `**Duration:** ${duration} minutes`
+                guildId: interaction.guildId,
+                extra: `**Duration:** ${duration} minutes`
             });
 
             return;
         }
 
-        // =========================
         // UNTIMEOUT
-        // =========================
-
         if (command === 'untimeout') {
             if (!member.communicationDisabledUntilTimestamp) {
                 return interaction.reply({
-                    content:
-                        '❌ That user is not currently timed out.',
+                    content: '❌ That user is not currently timed out.',
                     flags: MessageFlags.Ephemeral
                 });
             }
 
             if (!member.moderatable) {
                 return interaction.reply({
-                    content:
-                        '❌ I cannot remove this user’s timeout.',
+                    content: '❌ I cannot remove this user’s timeout.',
                     flags: MessageFlags.Ephemeral
                 });
-            }
-
-            // DM after untimeout
-            try {
-                const dmEmbed = new EmbedBuilder()
-                    .setColor(0x355E3B)
-                    .setTitle('Your Timeout Has Been Removed')
-                    .setDescription(
-                        '**A moderation action has been taken against your account in Legacies.**'
-                    )
-                    .addFields(
-                        {
-                            name: 'Action',
-                            value: '**Untimeout**',
-                            inline: false
-                        },
-                        {
-                            name: 'Reason',
-                            value: `> ${reason}`,
-                            inline: false
-                        },
-                        {
-                            name: 'Moderator',
-                            value:
-                                `<@${interaction.user.id}>\n` +
-                                `\`${interaction.user.username}\``,
-                            inline: false
-                        }
-                    )
-                    .setFooter({
-                        text: 'Moderation System'
-                    })
-                    .setTimestamp();
-
-                await target.send({
-                    embeds: [dmEmbed]
-                });
-            } catch {
-                console.log(
-                    `Could not DM ${target.username} after untimeout.`
-                );
             }
 
             await member.timeout(
@@ -305,38 +212,56 @@ module.exports = {
                 `${reason} | Moderator: ${interaction.user.username}`
             );
 
+            try {
+                const dmEmbed = new EmbedBuilder()
+                    .setColor(0x355E3B)
+                    .setTitle('Your Timeout Has Been Removed')
+                    .setDescription(
+                        `**A moderation action has been taken against your account in ${serverName}.**`
+                    )
+                    .addFields(
+                        {
+                            name: 'Action',
+                            value: '**Untimeout**'
+                        },
+                        {
+                            name: 'Reason',
+                            value: `> ${reason}`
+                        },
+                        {
+                            name: 'Moderator',
+                            value: `<@${interaction.user.id}>\n\`${interaction.user.username}\``
+                        }
+                    )
+                    .setFooter({ text: footer })
+                    .setTimestamp();
+
+                await target.send({ embeds: [dmEmbed] });
+            } catch {
+                console.log(`Could not DM ${target.username} after untimeout.`);
+            }
+
             const embed = new EmbedBuilder()
                 .setColor(0x355E3B)
                 .setTitle('Timeout Removed')
                 .addFields(
                     {
                         name: 'User',
-                        value:
-                            `<@${target.id}>\n` +
-                            `\`${target.username}\``,
-                        inline: false
+                        value: `<@${target.id}>\n\`${target.username}\``
                     },
                     {
                         name: 'Reason',
-                        value: `> ${reason}`,
-                        inline: false
+                        value: `> ${reason}`
                     },
                     {
                         name: 'Moderator',
-                        value:
-                            `<@${interaction.user.id}>\n` +
-                            `\`${interaction.user.username}\``,
-                        inline: false
+                        value: `<@${interaction.user.id}>\n\`${interaction.user.username}\``
                     }
                 )
-                .setFooter({
-                    text: 'Moderation System'
-                })
+                .setFooter({ text: footer })
                 .setTimestamp();
 
-            await interaction.reply({
-                embeds: [embed]
-            });
+            await interaction.reply({ embeds: [embed] });
 
             await sendActionLog({
                 client: interaction.client,
@@ -344,7 +269,8 @@ module.exports = {
                 target,
                 moderator: interaction.user,
                 reason,
-                channel: interaction.channel
+                channel: interaction.channel,
+                guildId: interaction.guildId
             });
         }
     }

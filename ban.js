@@ -51,58 +51,41 @@ module.exports = {
     async execute(interaction) {
         const command = interaction.commandName;
         const reason = interaction.options.getString('reason');
+        const serverName = interaction.guild.name;
+        const footer = `${serverName} | Moderation System`;
 
-        if (
-            !interaction.member.permissions.has(
-                PermissionFlagsBits.BanMembers
-            )
-        ) {
+        if (!interaction.member.permissions.has(PermissionFlagsBits.BanMembers)) {
             return interaction.reply({
-                content:
-                    '❌ I do not have permission to perform this action.',
+                content: '❌ You do not have permission to perform this action.',
                 flags: MessageFlags.Ephemeral
             });
         }
 
-        // =========================
         // BAN
-        // =========================
-
         if (command === 'ban') {
-            const target =
-                interaction.options.getUser('user');
+            const target = interaction.options.getUser('user');
 
-            const member =
-                await interaction.guild.members
-                    .fetch(target.id)
-                    .catch(() => null);
+            const member = await interaction.guild.members
+                .fetch(target.id)
+                .catch(() => null);
 
             if (!member) {
                 return interaction.reply({
-                    content:
-                        '❌ That user is not in this server.',
+                    content: '❌ That user is not in this server.',
                     flags: MessageFlags.Ephemeral
                 });
             }
 
-            // STAFF RANK PROTECTION
-            if (
-                !canModerateTarget(
-                    interaction.member,
-                    member
-                )
-            ) {
+            if (!canModerateTarget(interaction.member, member)) {
                 return interaction.reply({
-                    content:
-                        `❌ You cannot ban **${target.username}** because they have the rank **${getRankName(member)}**. You can only moderate members below your rank.`,
+                    content: `❌ You cannot ban **${target.username}** because they have the rank **${getRankName(member)}**. You can only moderate members below your rank.`,
                     flags: MessageFlags.Ephemeral
                 });
             }
 
             if (!member.bannable) {
                 return interaction.reply({
-                    content:
-                        '❌ I cannot ban this user. Their Discord role is equal to or higher than mine.',
+                    content: '❌ I cannot ban this user. Their Discord role is equal to or higher than mine.',
                     flags: MessageFlags.Ephemeral
                 });
             }
@@ -112,49 +95,36 @@ module.exports = {
                     .setColor(0x8B0000)
                     .setTitle('You Have Been Banned')
                     .setDescription(
-                        '**A moderation action has been taken against your account in Legacies.**'
+                        `**A moderation action has been taken against your account in ${serverName}.**`
                     )
                     .addFields(
                         {
                             name: 'Action',
-                            value: '**Ban**',
-                            inline: false
+                            value: '**Ban**'
                         },
                         {
                             name: 'Reason',
-                            value: `> ${reason}`,
-                            inline: false
+                            value: `> ${reason}`
                         },
                         {
                             name: 'Moderator',
-                            value:
-                                `<@${interaction.user.id}>\n` +
-                                `\`${interaction.user.username}\``,
-                            inline: false
+                            value: `<@${interaction.user.id}>\n\`${interaction.user.username}\``
                         },
                         {
                             name: 'Appeal Server',
-                            value: INVITE,
-                            inline: false
+                            value: INVITE
                         }
                     )
-                    .setFooter({
-                        text: 'Moderation System'
-                    })
+                    .setFooter({ text: footer })
                     .setTimestamp();
 
-                await target.send({
-                    embeds: [dmEmbed]
-                });
+                await target.send({ embeds: [dmEmbed] });
             } catch {
-                console.log(
-                    `Could not DM ${target.username} before ban.`
-                );
+                console.log(`Could not DM ${target.username} before ban.`);
             }
 
             await member.ban({
-                reason:
-                    `${reason} | Moderator: ${interaction.user.username}`
+                reason: `${reason} | Moderator: ${interaction.user.username}`
             });
 
             const embed = new EmbedBuilder()
@@ -163,32 +133,21 @@ module.exports = {
                 .addFields(
                     {
                         name: 'User',
-                        value:
-                            `<@${target.id}>\n` +
-                            `\`${target.username}\``,
-                        inline: false
+                        value: `<@${target.id}>\n\`${target.username}\``
                     },
                     {
                         name: 'Reason',
-                        value: `> ${reason}`,
-                        inline: false
+                        value: `> ${reason}`
                     },
                     {
                         name: 'Moderator',
-                        value:
-                            `<@${interaction.user.id}>\n` +
-                            `\`${interaction.user.username}\``,
-                        inline: false
+                        value: `<@${interaction.user.id}>\n\`${interaction.user.username}\``
                     }
                 )
-                .setFooter({
-                    text: 'Moderation System'
-                })
+                .setFooter({ text: footer })
                 .setTimestamp();
 
-            await interaction.reply({
-                embeds: [embed]
-            });
+            await interaction.reply({ embeds: [embed] });
 
             await sendActionLog({
                 client: interaction.client,
@@ -196,29 +155,24 @@ module.exports = {
                 target,
                 moderator: interaction.user,
                 reason,
-                channel: interaction.channel
+                channel: interaction.channel,
+                guildId: interaction.guildId
             });
 
             return;
         }
 
-        // =========================
         // UNBAN
-        // =========================
-
         if (command === 'unban') {
-            const userId =
-                interaction.options.getString('userid');
+            const userId = interaction.options.getString('userid');
 
-            const ban =
-                await interaction.guild.bans
-                    .fetch(userId)
-                    .catch(() => null);
+            const ban = await interaction.guild.bans
+                .fetch(userId)
+                .catch(() => null);
 
             if (!ban) {
                 return interaction.reply({
-                    content:
-                        '❌ That user is not currently banned.',
+                    content: '❌ That user is not currently banned.',
                     flags: MessageFlags.Ephemeral
                 });
             }
@@ -235,39 +189,28 @@ module.exports = {
                     .setColor(0x355E3B)
                     .setTitle('You Have Been Unbanned')
                     .setDescription(
-                        '**A moderation action has been taken against your account in Legacies.**'
+                        `**A moderation action has been taken against your account in ${serverName}.**`
                     )
                     .addFields(
                         {
                             name: 'Action',
-                            value: '**Unban**',
-                            inline: false
+                            value: '**Unban**'
                         },
                         {
                             name: 'Reason',
-                            value: `> ${reason}`,
-                            inline: false
+                            value: `> ${reason}`
                         },
                         {
                             name: 'Moderator',
-                            value:
-                                `<@${interaction.user.id}>\n` +
-                                `\`${interaction.user.username}\``,
-                            inline: false
+                            value: `<@${interaction.user.id}>\n\`${interaction.user.username}\``
                         }
                     )
-                    .setFooter({
-                        text: 'Moderation System'
-                    })
+                    .setFooter({ text: footer })
                     .setTimestamp();
 
-                await target.send({
-                    embeds: [dmEmbed]
-                });
+                await target.send({ embeds: [dmEmbed] });
             } catch {
-                console.log(
-                    `Could not DM ${target.username} after unban.`
-                );
+                console.log(`Could not DM ${target.username} after unban.`);
             }
 
             const embed = new EmbedBuilder()
@@ -276,32 +219,21 @@ module.exports = {
                 .addFields(
                     {
                         name: 'User',
-                        value:
-                            `<@${target.id}>\n` +
-                            `\`${target.username}\``,
-                        inline: false
+                        value: `<@${target.id}>\n\`${target.username}\``
                     },
                     {
                         name: 'Reason',
-                        value: `> ${reason}`,
-                        inline: false
+                        value: `> ${reason}`
                     },
                     {
                         name: 'Moderator',
-                        value:
-                            `<@${interaction.user.id}>\n` +
-                            `\`${interaction.user.username}\``,
-                        inline: false
+                        value: `<@${interaction.user.id}>\n\`${interaction.user.username}\``
                     }
                 )
-                .setFooter({
-                    text: 'Moderation System'
-                })
+                .setFooter({ text: footer })
                 .setTimestamp();
 
-            await interaction.reply({
-                embeds: [embed]
-            });
+            await interaction.reply({ embeds: [embed] });
 
             await sendActionLog({
                 client: interaction.client,
@@ -309,7 +241,8 @@ module.exports = {
                 target,
                 moderator: interaction.user,
                 reason,
-                channel: interaction.channel
+                channel: interaction.channel,
+                guildId: interaction.guildId
             });
         }
     }

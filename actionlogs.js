@@ -1,152 +1,212 @@
+
 const {
     EmbedBuilder
 } = require('discord.js');
 
-const LOG_CHANNEL_ID =
-    process.env.LOG_CHANNEL_ID;
+const fs = require('fs');
+const path = require('path');
 
-if (!LOG_CHANNEL_ID) {
-    console.warn(
-        '⚠️ LOG_CHANNEL_ID environment variable is missing.'
+const DATA_DIR =
+    process.env.DATA_DIR || path.join(__dirname, 'data');
+
+const CASES_FILE =
+    path.join(DATA_DIR, 'moderation-history.json');
+
+function ensureDataDirectory() {
+    if (!fs.existsSync(DATA_DIR)) {
+        fs.mkdirSync(DATA_DIR, { recursive: true });
+    }
+}
+
+function loadCases() {
+    ensureDataDirectory();
+
+    if (!fs.existsSync(CASES_FILE)) {
+        return [];
+    }
+
+    const raw = fs.readFileSync(CASES_FILE, 'utf8');
+
+    if (!raw.trim()) {
+        return [];
+    }
+
+    const parsed = JSON.parse(raw);
+
+    if (!Array.isArray(parsed)) {
+        throw new Error('moderation-history.json must contain an array.');
+    }
+
+    return parsed;
+}
+
+function saveCases(cases) {
+    ensureDataDirectory();
+
+    const tempFile = `${CASES_FILE}.tmp`;
+
+    fs.writeFileSync(
+        tempFile,
+        JSON.stringify(cases, null, 2),
+        'utf8'
     );
+
+    fs.renameSync(tempFile, CASES_FILE);
+}
+
+function getUserData(user) {
+    if (!user) {
+        return {
+            id: null,
+            username: 'Unknown'
+        };
+    }
+
+    return {
+        id: user.id || null,
+        username: user.username || user.tag || 'Unknown'
+    };
 }
 
 async function sendServerAuditLog({
     client,
     action,
-    userId = null,
-    username = null,
-    executorId = null,
-    executorUsername = null,
-    channel = null,
-    targetId = null,
-    targetName = null,
-    reason = null,
-    details = null
+    userId,
+    username,
+    executorId,
+    executorUsername,
+    channel,
+    targetId,
+    targetName,
+    reason,
+    details
 }) {
-    try {
-        if (!LOG_CHANNEL_ID) {
-            console.error(
-                'Server audit log skipped: LOG_CHANNEL_ID is missing.'
-            );
-            return;
-        }
+    const logChannelId = process.env.LOG_CHANNEL_ID;
 
-        const logChannel =
-            await client.channels.fetch(
-                LOG_CHANNEL_ID
-            );
-
-        if (!logChannel) {
-            console.error(
-                'Server audit log channel not found.'
-            );
-            return;
-        }
-
-        const embed =
-            new EmbedBuilder()
-                .setColor(0x355E3B)
-                .setTitle('Server Audit')
-                .setDescription(
-                    `**${String(action || 'UNKNOWN').toUpperCase()}**`
-                )
-                .setTimestamp()
-                .setFooter({
-                    text: 'Server Audit Logs'
-                });
-
-        // USER
-        if (userId) {
-            embed.addFields({
-                name: 'User',
-                value:
-                    `<@${userId}>\n` +
-                    `\`${String(username || 'Unknown').slice(0, 100)}\``,
-                inline: false
-            });
-
-            embed.addFields({
-                name: 'User ID',
-                value: `\`${userId}\``,
-                inline: false
-            });
-        }
-
-        // TARGET
-        if (targetId || targetName) {
-            embed.addFields({
-                name: 'Target',
-                value:
-                    `${String(targetName || 'Unknown').slice(0, 100)}\n` +
-                    `\`${targetId || 'Unknown'}\``,
-                inline: false
-            });
-        }
-
-        // EXECUTOR
-        if (executorId) {
-            embed.addFields({
-                name: 'Executor',
-                value:
-                    `<@${executorId}>\n` +
-                    `\`${String(
-                        executorUsername || 'Unknown'
-                    ).slice(0, 100)}\``,
-                inline: false
-            });
-
-            embed.addFields({
-                name: 'Executor ID',
-                value: `\`${executorId}\``,
-                inline: false
-            });
-        }
-
-        // CHANNEL
-        if (channel?.id) {
-            embed.addFields({
-                name: 'Channel',
-                value:
-                    `<#${channel.id}>\n` +
-                    `\`${channel.id}\``,
-                inline: false
-            });
-        }
-
-        // REASON
-        // Only appears when the event actually provides one.
-        if (reason) {
-            embed.addFields({
-                name: 'Reason',
-                value:
-                    `> ${String(reason).slice(0, 1000)}`,
-                inline: false
-            });
-        }
-
-        // DETAILS
-        if (details) {
-            embed.addFields({
-                name: 'Details',
-                value:
-                    String(details).slice(0, 1000),
-                inline: false
-            });
-        }
-
-        await logChannel.send({
-            embeds: [embed]
-        });
-
-    } catch (error) {
-        console.error(
-            'Server audit log error:',
-            error
-        );
+    if (!client || !logChannelId) {
+        return null;
     }
+
+    const logChannel = await client.channels
+        .fetch(logChannelId)
+        .catch(() => null);
+
+    if (!logChannel || !logChannel.isTextBased()) {
+        return null;
+    }
+
+    const embed = new EmbedBuilder()
+        .setColor(0x355E3B)
+        .setTitle(`Moderation Action: ${action || 'Unknown'}`)
+        .addFields(
+            {
+                name: 'User',
+                value: targetId
+                    ? `<@${targetId}> (${targetName || 'Unknown'})`
+                    : userId
+                        ? `<@${userId}> (${username || 'Unknown'})`
+                        : 'Unknown',
+                inline: false
+            },
+            {
+                name: 'Moderator',
+                value: executorId
+                    ? `<@${executorId}> (${executorUsername || 'Unknown'})`
+                    : 'Unknown',
+                inline: false
+            },
+            {
+                name: 'Reason',
+                value: String(reason || 'No reason provided').slice(0, 1024),
+                inline: false
+            }
+        )
+        .setTimestamp();
+
+    if (channel) {
+        embed.addFields({
+            name: 'Channel',
+            value: `<#${channel.id || channel}>`,
+            inline: true
+        });
+    }
+
+    if (details) {
+        embed.addFields({
+            name: 'Details',
+            value: String(details).slice(0, 1024),
+            inline: false
+        });
+    }
+
+    return logChannel.send({
+        embeds: [embed]
+    });
+}
+
+async function sendActionLog({
+    client,
+    action,
+    target,
+    moderator,
+    reason,
+    channel,
+    extra,
+    details,
+    guildId
+}) {
+    const targetData = getUserData(target);
+    const moderatorData = getUserData(moderator);
+
+    const timestamp = Date.now();
+
+    const caseData = {
+        id: `CASE-${timestamp}-${Math.random().toString(36).slice(2, 7).toUpperCase()}`,
+        caseId: `CASE-${timestamp}`,
+        action: action || 'Unknown',
+
+        target: targetData,
+        targetId: targetData.id,
+
+        moderator: moderatorData,
+        moderatorId: moderatorData.id,
+
+        reason: String(reason || 'No reason provided'),
+        details: details || extra || null,
+
+        guildId: guildId || channel?.guildId || null,
+        channelId: channel?.id || null,
+
+        timestamp
+    };
+
+    // Save the case before attempting to send the audit embed.
+    const cases = loadCases();
+    cases.push(caseData);
+    saveCases(cases);
+
+    try {
+        await sendServerAuditLog({
+            client,
+            action: caseData.action,
+            targetId: targetData.id,
+            targetName: targetData.username,
+            executorId: moderatorData.id,
+            executorUsername: moderatorData.username,
+            channel,
+            reason: caseData.reason,
+            details: caseData.details
+        });
+    } catch (error) {
+        console.error('Could not send moderation audit log:', error);
+    }
+
+    return caseData;
 }
 
 module.exports = {
-    sendServerAuditLog
+    sendActionLog,
+    sendServerAuditLog,
+    loadCases,
+    saveCases
 };

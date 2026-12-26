@@ -1,151 +1,112 @@
+
 const {
     SlashCommandBuilder,
     EmbedBuilder,
     MessageFlags
 } = require('discord.js');
 
-const fs = require('fs');
-const path = require('path');
+const { loadCases } = require('./actionlogs.js');
 
-const {
-    hasCommandPermission
-} = require('./permissions.js');
+function getTargetId(entry) {
+    return entry.target?.id || entry.targetId || null;
+}
 
-const DATA_DIR =
-    process.env.DATA_DIR ||
-    path.join(__dirname, 'data');
+function getModeratorId(entry) {
+    return entry.moderator?.id || entry.moderatorId || null;
+}
 
-const HISTORY_FILE =
-    path.join(DATA_DIR, 'moderation-history.json');
+function getTimestamp(entry) {
+    const value = Number(entry.timestamp);
+    return Number.isFinite(value) ? value : 0;
+}
 
-function loadHistory() {
-    if (!fs.existsSync(DATA_DIR)) {
-        fs.mkdirSync(DATA_DIR, {
-            recursive: true
-        });
-    }
+function formatCase(entry) {
+    const targetId = getTargetId(entry);
+    const moderatorId = getModeratorId(entry);
 
-    if (!fs.existsSync(HISTORY_FILE)) {
-        fs.writeFileSync(
-            HISTORY_FILE,
-            '[]',
-            'utf8'
-        );
+    const date = getTimestamp(entry)
+        ? `<t:${Math.floor(getTimestamp(entry) / 1000)}:R>`
+        : 'Unknown';
 
-        return [];
-    }
+    return [
+        `**${entry.id || entry.caseId || 'Case'} — ${entry.action || 'Unknown'}**`,
+        `**User:** ${targetId ? `<@${targetId}>` : 'Unknown'}`,
+        `**Moderator:** ${moderatorId ? `<@${moderatorId}>` : 'Unknown'}`,
+        `**Reason:** ${String(entry.reason || 'No reason provided').slice(0, 500)}`,
+        `**Date:** ${date}`
+    ].join('\n');
+}
 
-    try {
-        const data =
-            fs.readFileSync(
-                HISTORY_FILE,
-                'utf8'
-            );
+function buildEmbed(user, records) {
+    let description = `**Moderation cases for ${user.username}**\n\n`;
+    let shown = 0;
 
-        if (!data.trim()) {
-            return [];
+    for (const entry of records) {
+        const line = `${formatCase(entry)}\n\n`;
+
+        if (description.length + line.length > 3900) {
+            break;
         }
 
-        const parsed =
-            JSON.parse(data);
-
-        return Array.isArray(parsed)
-            ? parsed
-            : [];
-
-    } catch (error) {
-        console.error(
-            'History load error:',
-            error
-        );
-
-        return [];
+        description += line;
+        shown++;
     }
+
+    if (shown === 0) {
+        description += '**No cases found.**';
+    }
+
+    return new EmbedBuilder()
+        .setColor(0x355E3B)
+        .setTitle('Moderation Cases')
+        .setDescription(description)
+        .addFields({
+            name: 'Total Cases',
+            value: `**${records.length}**`,
+            inline: true
+        })
+        .setFooter({
+            text: `Showing ${shown} of ${records.length} case(s) • Moderation System`
+        })
+        .setTimestamp();
 }
 
 module.exports = {
     data: new SlashCommandBuilder()
         .setName('cases')
-        .setDescription('View moderation cases for a user')
+        .setDescription('View a user’s moderation cases')
         .addUserOption(option =>
             option
                 .setName('user')
-                .setDescription('The user')
+                .setDescription('The user whose cases you want to view')
                 .setRequired(true)
         ),
 
     async execute(interaction) {
+        const user = interaction.options.getUser('user');
 
-        if (
-            !hasCommandPermission(
-                interaction.member,
-                'cases'
-            )
-        ) {
+        let records;
+
+        try {
+            records = loadCases().filter(entry =>
+                getTargetId(entry) === user.id &&
+                (!entry.guildId || entry.guildId === interaction.guildId)
+            );
+        } catch (error) {
+            console.error('Cases command error:', error);
+
             return interaction.reply({
-                content:
-                    '❌ You do not have permission to use this command.',
+                content: '❌ Could not load moderation cases.',
                 flags: MessageFlags.Ephemeral
             });
         }
 
-        const user =
-            interaction.options.getUser('user');
+        records.sort((a, b) => getTimestamp(b) - getTimestamp(a));
 
-        const history =
-            loadHistory();
-
-        const records =
-            history
-                .filter(
-                    entry =>
-                        entry.targetId === user.id
-                )
-                .slice(-25)
-                .reverse();
-
-        if (!records.length) {
-            return interaction.reply({
-                content:
-                    `❌ **${user.username}** has no cases.`,
-                flags: MessageFlags.Ephemeral
-            });
-        }
-
-        const lines =
-            records.map(entry => {
-
-                const date =
-                    entry.timestamp
-                        ? `<t:${Math.floor(
-                            entry.timestamp / 1000
-                        )}:f>`
-                        : 'Unknown';
-
-                return [
-                    `**Case \`${entry.caseId || 'N/A'}\` — ${entry.action || 'Unknown'}**`,
-                    `Moderator: <@${entry.moderatorId || '0'}>`,
-                    `Reason: ${entry.reason || 'No reason provided'}`,
-                    `Date: ${date}`
-                ].join('\n');
-            });
+        const embed = buildEmbed(user, records);
 
         return interaction.reply({
-            embeds: [
-                new EmbedBuilder()
-                    .setColor(0x355E3B)
-                    .setTitle(
-                        'Moderation Cases'
-                    )
-                    .setDescription(
-                        `**Cases for ${user.username}**\n\n${lines.join('\n\n').slice(0, 4000)}`
-                    )
-                    .setFooter({
-                        text:
-                            'Moderation System'
-                    })
-                    .setTimestamp()
-            ]
+            embeds: [embed]
         });
     }
 };

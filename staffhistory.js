@@ -1,40 +1,87 @@
+
 const {
     SlashCommandBuilder,
     EmbedBuilder,
     MessageFlags
 } = require('discord.js');
 
-const fs = require('fs');
-const path = require('path');
-const {
-    hasCommandPermission
-} = require('./permissions.js');
+const { loadCases } = require('./actionlogs.js');
 
-const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
-const HISTORY_FILE = path.join(DATA_DIR, 'moderation-history.json');
+function getTargetId(entry) {
+    return entry.target?.id || entry.targetId || null;
+}
 
-function loadHistory() {
-    if (!fs.existsSync(DATA_DIR)) {
-        fs.mkdirSync(DATA_DIR, { recursive: true });
+function getModeratorId(entry) {
+    return entry.moderator?.id || entry.moderatorId || null;
+}
+
+function getTimestamp(entry) {
+    const value = Number(entry.timestamp);
+    return Number.isFinite(value) ? value : 0;
+}
+
+function formatCase(entry) {
+    const targetId = getTargetId(entry);
+
+    const date = getTimestamp(entry)
+        ? `<t:${Math.floor(getTimestamp(entry) / 1000)}:F>`
+        : 'Unknown';
+
+    return [
+        `**${entry.id || entry.caseId || 'Case'} — ${entry.action || 'Unknown'}**`,
+        `**User:** ${targetId ? `<@${targetId}>` : 'Unknown'}`,
+        `**Reason:** ${String(entry.reason || 'No reason provided').slice(0, 500)}`,
+        `**Date:** ${date}`
+    ].join('\n');
+}
+
+function buildEmbed(staffMember, records) {
+    let description =
+        `**Moderation actions performed by ${staffMember.username}**\n\n`;
+
+    let shown = 0;
+
+    for (const entry of records) {
+        const line = `${formatCase(entry)}\n\n`;
+
+        if (description.length + line.length > 3900) {
+            break;
+        }
+
+        description += line;
+        shown++;
     }
 
-    if (!fs.existsSync(HISTORY_FILE)) {
-        fs.writeFileSync(HISTORY_FILE, '[]', 'utf8');
-        return [];
+    if (shown === 0) {
+        description += '**No staff actions found.**';
     }
 
-    try {
-        const data = fs.readFileSync(HISTORY_FILE, 'utf8');
-        return data.trim() ? JSON.parse(data) : [];
-    } catch {
-        return [];
-    }
+    return new EmbedBuilder()
+        .setColor(0x355E3B)
+        .setTitle('Staff History')
+        .setDescription(description)
+        .addFields(
+            {
+                name: 'Staff Member',
+                value: `<@${staffMember.id}>`,
+                inline: true
+            },
+            {
+                name: 'Total Actions',
+                value: `**${records.length}**`,
+                inline: true
+            }
+        )
+        .setFooter({
+            text: `Showing ${shown} of ${records.length} action(s) • Moderation System`
+        })
+        .setTimestamp();
 }
 
 module.exports = {
     data: new SlashCommandBuilder()
         .setName('staffhistory')
-        .setDescription('View a staff member\'s moderation history')
+        .setDescription('View moderation actions performed by a staff member')
         .addUserOption(option =>
             option
                 .setName('user')
@@ -43,53 +90,28 @@ module.exports = {
         ),
 
     async execute(interaction) {
-        if (!hasCommandPermission(interaction.member, 'staffhistory')) {
+        const staffMember = interaction.options.getUser('user');
+
+        let records;
+
+        try {
+            records = loadCases().filter(entry =>
+                getModeratorId(entry) === staffMember.id &&
+                (!entry.guildId || entry.guildId === interaction.guildId)
+            );
+        } catch (error) {
+            console.error('Staffhistory command error:', error);
+
             return interaction.reply({
-                content: '❌ You do not have permission to use this command.',
+                content: '❌ Could not load staff history.',
                 flags: MessageFlags.Ephemeral
             });
         }
 
-        const staff = interaction.options.getUser('user');
-        const history = loadHistory();
-
-        const records = history
-            .filter(entry => entry.moderatorId === staff.id)
-            .slice(-25)
-            .reverse();
-
-        if (!records.length) {
-            return interaction.reply({
-                content: `❌ No moderation actions were found for **${staff.username}**.`,
-                flags: MessageFlags.Ephemeral
-            });
-        }
-
-        const lines = records.map(entry => {
-            const date = entry.timestamp
-                ? `<t:${Math.floor(entry.timestamp / 1000)}:f>`
-                : 'Unknown';
-
-            return [
-                `**${entry.action || 'Unknown'}**`,
-                `Target: <@${entry.targetId || '0'}>`,
-                `Case: \`${entry.caseId || 'N/A'}\``,
-                `Reason: ${entry.reason || 'No reason provided'}`,
-                `Date: ${date}`
-            ].join('\n');
-        });
+        records.sort((a, b) => getTimestamp(b) - getTimestamp(a));
 
         return interaction.reply({
-            embeds: [
-                new EmbedBuilder()
-                    .setColor(0x355E3B)
-                    .setTitle('Staff History')
-                    .setDescription(
-                        `**Moderation history for ${staff.username}**\n\n${lines.join('\n\n').slice(0, 4000)}`
-                    )
-                    .setFooter({ text: 'Moderation System' })
-                    .setTimestamp()
-            ]
+            embeds: [buildEmbed(staffMember, records)]
         });
     }
 };

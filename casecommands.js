@@ -1,3 +1,4 @@
+
 const {
     SlashCommandBuilder,
     EmbedBuilder,
@@ -6,44 +7,69 @@ const {
 
 const {
     loadCases
-} = require('./cases.js');
+} = require('./actionlogs.js');
 
-function getUserCases(userId) {
+function getTargetId(caseData) {
+    return caseData.target?.id || caseData.targetId || null;
+}
+
+function getModeratorId(caseData) {
+    return caseData.moderator?.id || caseData.moderatorId || null;
+}
+
+function getTimestamp(caseData) {
+    const timestamp = Number(caseData.timestamp);
+
+    if (Number.isFinite(timestamp)) {
+        return timestamp;
+    }
+
+    const parsed = Date.parse(caseData.timestamp);
+    return Number.isFinite(parsed) ? parsed : 0;
+}
+
+function getGuildCases() {
     return loadCases().filter(
         caseData =>
-            caseData.target &&
-            caseData.target.id === userId
+            !caseData.guildId ||
+            caseData.guildId === interactionGuildId
     );
 }
 
-function getStaffCases(userId) {
-    return loadCases().filter(
-        caseData =>
-            caseData.moderator &&
-            caseData.moderator.id === userId
+// Retrieves cases for a specific user.
+function getUserCases(cases, userId) {
+    return cases.filter(
+        caseData => getTargetId(caseData) === userId
+    );
+}
+
+// Retrieves actions performed by a staff member.
+function getStaffCases(cases, userId) {
+    return cases.filter(
+        caseData => getModeratorId(caseData) === userId
     );
 }
 
 function formatCase(caseData) {
-    const target =
-        caseData.target
-            ? `<@${caseData.target.id}>`
-            : '`Unknown`';
+    const targetId = getTargetId(caseData);
+    const moderatorId = getModeratorId(caseData);
+    const timestamp = getTimestamp(caseData);
 
-    const moderator =
-        caseData.moderator
-            ? `<@${caseData.moderator.id}>`
-            : '`Unknown`';
+    const target = targetId
+        ? `<@${targetId}>`
+        : '`Unknown`';
+
+    const moderator = moderatorId
+        ? `<@${moderatorId}>`
+        : '`Unknown`';
 
     return [
-        `**${caseData.id}**`,
-        `**Action:** ${caseData.action}`,
+        `**${caseData.id || caseData.caseId || 'Unknown Case'}**`,
+        `**Action:** ${caseData.action || 'Unknown'}`,
         `**User:** ${target}`,
         `**Moderator:** ${moderator}`,
-        `**Reason:** ${caseData.reason}`,
-        `**Date:** <t:${Math.floor(
-            caseData.timestamp / 1000
-        )}:R>`
+        `**Reason:** ${String(caseData.reason || 'No reason provided').slice(0, 500)}`,
+        `**Date:** ${timestamp ? `<t:${Math.floor(timestamp / 1000)}:R>` : '`Unknown`'}`
     ].join('\n');
 }
 
@@ -72,10 +98,7 @@ function buildCaseEmbed(title, description, cases) {
     for (const caseData of cases) {
         const formatted = formatCase(caseData);
 
-        if (
-            current.length + formatted.length + 3 >
-            3900
-        ) {
+        if (current && current.length + formatted.length + 2 > 3900) {
             chunks.push(current);
             current = '';
         }
@@ -87,15 +110,28 @@ function buildCaseEmbed(title, description, cases) {
         chunks.push(current);
     }
 
-    chunks.slice(0, 5).forEach((chunk, index) => {
+    const displayedChunks = chunks.slice(0, 5);
+
+    displayedChunks.forEach((chunk, index) => {
         embed.addFields({
-            name:
-                chunks.length > 1
-                    ? `Cases ${index + 1}`
-                    : 'Cases',
-            value: chunk
+            name: chunks.length > 1
+                ? `Cases ${index + 1}`
+                : 'Cases',
+            value: chunk.trim()
         });
     });
+
+    if (chunks.length > 5) {
+        embed.addFields({
+            name: 'Additional Cases',
+            value: `${cases.length - displayedChunks.reduce((total, _, index) => {
+                return total + Math.max(
+                    1,
+                    Math.floor(3900 / 200)
+                );
+            }, 0)} additional cases may not be displayed.`
+        });
+    }
 
     return embed;
 }
@@ -145,15 +181,28 @@ module.exports = {
 
     async execute(interaction) {
         const command = interaction.commandName;
-        const target =
-            interaction.options.getUser('user');
+        const target = interaction.options.getUser('user');
+
+        let allCases;
+
+        try {
+            allCases = loadCases().filter(
+                caseData =>
+                    !caseData.guildId ||
+                    caseData.guildId === interaction.guildId
+            );
+        } catch (error) {
+            console.error('Could not load moderation cases:', error);
+
+            return interaction.reply({
+                content: 'There was an error loading moderation cases.',
+                flags: MessageFlags.Ephemeral
+            });
+        }
 
         if (command === 'staffhistory') {
-            const cases = getStaffCases(target.id)
-                .sort(
-                    (a, b) =>
-                        b.timestamp - a.timestamp
-                );
+            const cases = getStaffCases(allCases, target.id)
+                .sort((a, b) => getTimestamp(b) - getTimestamp(a));
 
             const embed = buildCaseEmbed(
                 'Staff History',
@@ -163,22 +212,16 @@ module.exports = {
 
             embed.addFields({
                 name: 'Staff Member',
-                value:
-                    `<@${target.id}>\n` +
-                    `\`${target.id}\``
+                value: `<@${target.id}>\n\`${target.id}\``
             });
 
             return interaction.reply({
-                embeds: [embed],
-                flags: MessageFlags.Ephemeral
+                embeds: [embed]
             });
         }
 
-        const cases = getUserCases(target.id)
-            .sort(
-                (a, b) =>
-                    b.timestamp - a.timestamp
-            );
+        const cases = getUserCases(allCases, target.id)
+            .sort((a, b) => getTimestamp(b) - getTimestamp(a));
 
         if (command === 'history') {
             const embed = buildCaseEmbed(
@@ -187,38 +230,35 @@ module.exports = {
                 cases
             );
 
-            embed.addFields({
-                name: 'User',
-                value:
-                    `<@${target.id}>\n` +
-                    `\`${target.id}\``
-            });
-
-            embed.addFields({
-                name: 'Total Cases',
-                value: `**${cases.length}**`
-            });
+            embed.addFields(
+                {
+                    name: 'User',
+                    value: `<@${target.id}>\n\`${target.id}\``
+                },
+                {
+                    name: 'Total Cases',
+                    value: `**${cases.length}**`
+                }
+            );
 
             return interaction.reply({
-                embeds: [embed],
-                flags: MessageFlags.Ephemeral
+                embeds: [embed]
             });
         }
 
         if (command === 'modlogs') {
-            const moderationCases = cases.filter(
-                caseData =>
-                    [
-                        'Warn',
-                        'Unwarn',
-                        'Timeout',
-                        'Untimeout',
-                        'Kick',
-                        'Ban',
-                        'Unban',
-                        'Add Marks',
-                        'Remove Marks'
-                    ].includes(caseData.action)
+            const moderationCases = cases.filter(caseData =>
+                [
+                    'Warn',
+                    'Unwarn',
+                    'Timeout',
+                    'Untimeout',
+                    'Kick',
+                    'Ban',
+                    'Unban',
+                    'Add Marks',
+                    'Remove Marks'
+                ].includes(caseData.action)
             );
 
             const embed = buildCaseEmbed(
@@ -233,8 +273,7 @@ module.exports = {
             });
 
             return interaction.reply({
-                embeds: [embed],
-                flags: MessageFlags.Ephemeral
+                embeds: [embed]
             });
         }
 
@@ -251,8 +290,7 @@ module.exports = {
             });
 
             return interaction.reply({
-                embeds: [embed],
-                flags: MessageFlags.Ephemeral
+                embeds: [embed]
             });
         }
     }
